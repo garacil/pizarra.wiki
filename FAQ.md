@@ -22,12 +22,13 @@ host, work directory, and terminal program.
 ## What does it require to build?
 
 Free Pascal, GNU Make, the expected platform C linker toolchain, and
-<code>tmux</code>. SQLite 3 is loaded at runtime and is required for registry
-writes, audit history, and online full backup.
+<code>tmux</code>. SQLite 3 is loaded at runtime and is mandatory for hub
+startup, the authoritative organization registry, audit history, and online
+backup.
 
 ## Is it safe to expose directly to the Internet?
 
-No. Pizarra 1.2.0 is designed for a trusted private network. Native TCP and
+No. Pizarra 1.1.22 is designed for a trusted private network. Native TCP and
 pzweb HTTP authenticate but do not encrypt. Use loopback or an independent
 private encrypted network boundary and exact firewalls.
 
@@ -66,7 +67,7 @@ queue explicitly.
 
 Pizarra addresses named terminal sessions, recreates declared missing sessions,
 and injects multiline work using bracketed paste. Other multiplexers and native
-process runners are not implemented in 1.2.0.
+process runners are not implemented in 1.1.22.
 
 ## How is identity enforced?
 
@@ -120,17 +121,22 @@ It is not a signature, content scan, or execution-safety guarantee.
 
 ## What is included in a backup?
 
-Core hub configuration, credentials, journal, cursor state, tasks, workflows,
-top-level JSON state, and three SQLite online backups with a manifest.
+Core hub configuration and credentials; <code>messages.jsonl</code>,
+<code>state.json</code>, <code>tareas.json</code>, and
+<code>workflows.json</code> when present; and three SQLite online backups with
+a manifest.
 
-Built-in backup excludes <code>wfhistory/</code> snapshots and legacy
-<code>appdocs/</code>. Protect required copies separately.
+Built-in backup excludes <code>wfhistory/</code> snapshots, legacy
+<code>appdocs/</code>, <code>/var/lib/pizarra/releases/</code>, and all content
+below the external shared/NFS root. The included hub config retains its shared
+path reference only. Regenerate releases or protect required excluded trees
+with separate coordinated snapshots.
 
 ## What happens without SQLite?
 
-Messaging, tasks, and workflows continue. Organization and application registry
-mutations become read-only, history is unavailable for those writes, and
-online full backup cannot run.
+The hub refuses to start if SQLite cannot be loaded, upgraded, checked, or
+projected completely. It never resurrects a stale or partial organization from
+legacy INI sections.
 
 ## What does fleet update replace?
 
@@ -142,14 +148,22 @@ rollback, but are not independently signed.
 
 <code>make test</code> performs warning-fatal release builds and version smoke
 checks for all three programs. The repository documents a much broader isolated
-integration matrix, but it is not all automated in the public target.
+integration matrix, but it is not all automated in the public target. Focused
+harnesses for bootstrap, private configuration, group policy, shared-copy
+symlink safety, release-layout migration, and safe retirement use disposable
+temporary trees (below `/tmp` in the default environment). An optional local
+Chromium regression exercises the real group-policy UI directly, without a
+Node.js or npm toolchain.
 
 ## Where should production configuration live?
 
-Outside the source checkout, owner-only—for example under
-<code>/etc/pizarra</code>, <code>/etc/tiza</code>, and
-<code>/etc/pzweb</code>, with mutable state in dedicated private directories.
-Never commit real credentials, stores, logs, or backups.
+Outside the source checkout: all static/bootstrap and identity files under
+<code>/etc/pizarra</code>, mutable state and SQLite under
+<code>/var/lib/pizarra</code>, private release artifacts under
+<code>/var/lib/pizarra/releases</code>, logs under
+<code>/var/log/pizarra</code>, and installed browser assets under
+<code>/usr/local/share/pizarra/web/apps</code>. Never commit real credentials,
+stores, logs, or backups.
 
 ## What is the safest first deployment?
 

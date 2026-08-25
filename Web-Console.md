@@ -1,62 +1,70 @@
-# Web Console
+# Web console
 
-<code>pzweb</code> is Pizarra's private-network browser control surface. It
-serves the bundled application and translates a deliberately narrow HTTP API
-into authenticated hub commands. It never edits hub store files directly and
-does not keep a competing copy of state.
+`pzweb` is the browser control surface for the pizarra hub. It serves the
+bundled application and exposes an authenticated HTTP adapter to the native bus.
+It does not read or mutate the hub's state files directly.
 
-## Eight focused views
+## Views
 
-| View | Operational purpose |
+The browser application is one document with eight focused views:
+
+| View | What it provides |
 |---|---|
-| Activity | Live durable messages, direction filters, connection state, session counters, explicit gap warnings |
-| History | Paged journal summaries and on-demand complete bodies |
-| Inbox | Non-consuming unread view, optional acknowledged history, explicit read acknowledgement |
-| Files | One-level shared-directory browser and guarded deletion |
-| Transfers | Chunked upload/download progress and whole-file SHA-256 verification |
-| Workflows | Search, dependency map, lifecycle, editing, history, recovery |
-| Tasks | Filtered board, cards, notes, assignment, state, creation, guarded deletion |
-| Structure | Teams, groups, projects, applications, ownership, relations, manuals, history |
+| Activity | Live durable messages, direction filters, connection state, session counters, and explicit gap warnings |
+| History | Paged message journal with summaries and on-demand full bodies |
+| Inbox | Non-consuming unread view, optional acknowledged history, and explicit read acknowledgement |
+| Files | One-level shared-directory browser with guarded deletion |
+| Transfers | Chunked download/upload with progress and final SHA-256 verification |
+| Workflows | Searchable plans, dependency map, state details, editing, lifecycle operations, and history |
+| Tasks | Filtered work board, cards, notes, assignment, state changes, creation, and guarded deletion |
+| Structure | Teams, groups, projects, and applications, including ownership, group permission-block policy, relations, manuals, and history |
 
-## Startup fails closed
+The Activity view receives new durable messages without reloading. History and
+Inbox remain separate because "look at it" and "mark it read" are different
+operations.
 
-Before it binds a socket, pzweb proves:
+## Startup contract
 
-1. its config is a regular non-symlinked file with mode exactly
-   <code>0600</code>;
-2. <code>listen</code> is a non-wildcard IPv4 address;
-3. every <code>allow_from</code> entry is valid IPv4 or CIDR;
-4. configured Host and exact <code>http://</code> Origin agree;
-5. Basic username and 64-hex password digest are present;
-6. static and optional shared roots exist without symlink components;
-7. its hub credential is bound to the configured non-console identity; and
-8. that identity holds every required administrative family.
+Before binding an HTTP socket, `pzweb` verifies all of the following:
 
-Required families:
+1. Its configuration exists, has no symlink in its path, and has permissions
+   exactly `0600`.
+2. `listen` is a non-wildcard IPv4 address.
+3. `allow_from` contains only well-formed IPv4 or CIDR rules.
+4. `host` is set and `origin` is exactly coherent with it over cleartext HTTP.
+5. A Basic-authentication username and 64-hex SHA-256 password digest are set.
+6. The static asset tree exists, has no symlink component, and satisfies asset
+   size/type limits.
+7. The optional shared-file root is absolute, exists, and has no symlink
+   component.
+8. The hub answers using the configured identity-bound credential.
+9. That credential cannot impersonate `console`.
+10. The bound team has all administrative families required by the console.
 
-~~~text
+The required delegated families are:
+
+```text
 team group project app task workflow watch backup update header
-~~~
+```
 
-This prevents a console that looks healthy but fails only after an operator
-chooses a privileged view.
+This all-or-nothing startup rule prevents a console that appears healthy but
+fails only when a particular operation is selected.
 
-## Safe loopback example
+## Recommended local configuration
 
-Hub identity:
+Create the web identity in the hub's authoritative SQLite registry. Do not add a
+`[team:*]` section to `pizarra.conf`:
 
-~~~ini
-[team:90]
-name = pzweb
-speciality = Private operational web console
-secret = <unique-web-team-secret>
-tmux_session = -
-delegate = team, group, project, app, task, workflow, watch, backup, update, header
-~~~
+```sh
+tiza team add pzweb "Private operational web console" --session -
+tiza team set pzweb secret --file /secure/pzweb-team.secret
+tiza team set pzweb delegate \
+  "team,group,project,app,task,workflow,watch,backup,update,header"
+```
 
-Web configuration:
+Web server:
 
-~~~ini
+```ini
 [pizarra]
 host = 127.0.0.1
 port = 7010
@@ -70,101 +78,139 @@ allow_from = 127.0.0.1
 host = 127.0.0.1:7080
 origin = http://127.0.0.1:7080
 static = /usr/local/share/pizarra/web/apps
+; shared = /mnt/pizarra-shared
 user = operator
 password_sha256 = <64-lowercase-hex-digest>
-~~~
+```
 
-~~~sh
-chmod 600 /etc/pzweb/pzweb.conf
-pzweb --config /etc/pzweb/pzweb.conf
-~~~
+Apply exact permissions and start:
 
-The browser uses the original password, not its digest.
+```sh
+chmod 600 /etc/pizarra/pzweb.conf
+pzweb --config /etc/pizarra/pzweb.conf
+```
 
-## Request boundary
+The password digest belongs in the file; the browser login uses the original
+password.
 
-Every request, including assets and error paths, requires:
+## Request boundaries
 
-- a source address admitted by <code>allow_from</code>;
-- the exact configured Host; and
+All requests, including static assets and error paths, require:
+
+- a source address admitted by `allow_from`;
+- the exact configured `Host` header;
 - valid HTTP Basic credentials.
 
-Every mutation additionally requires:
+All mutations additionally require:
 
-- POST;
-- the exact configured Origin;
-- <code>Content-Type: application/json</code>;
-- <code>X-Pizarra: 1</code>;
+- `POST`;
+- exact configured `Origin`;
+- `Content-Type: application/json`;
+- `X-Pizarra: 1`;
 - an object body no larger than 64 KiB;
-- no query parameters; and
-- no unknown, duplicate, or incorrectly typed fields.
+- no unknown, duplicated, or incorrectly typed fields.
 
-The server grants no CORS access and rejects preflight OPTIONS. It speaks direct
-cleartext HTTP and is not proxy-aware. Ordinary TLS reverse-proxy Origin
-behavior does not match this contract. Use loopback, an encrypted tunnel, or a
-private encrypted overlay.
+The server emits no CORS permission and rejects `OPTIONS`. It currently speaks
+cleartext HTTP directly and is not proxy-aware. See [[Security Model]].
 
 ## Live activity
 
-<code>GET /api/feed</code> bridges the native watch into Server-Sent Events.
-It accepts a resume sequence through <code>Last-Event-ID</code>, or through
-<code>?since=</code> when that header is absent.
+`GET /api/feed` opens a Server-Sent Events stream. It accepts a resume cursor
+from `Last-Event-ID` or, when that header is absent, `?since=<seq>`.
 
-Events include:
+The browser receives:
 
-- <code>message</code> with sequence, timestamp, source, destination, text, and
-  direction;
-- <code>gap</code>, which terminates continuity and requires durable reload;
-- <code>bye</code> for terminal protocol closure; and
-- SSE comments as keepalives.
+- `message`: `{ev, seq, ts, from, to, text, dir}`, where `dir` is `in`, `out`,
+  or `other`;
+- `gap`: `{ev, after, reason}`, which terminates the stream and requires a
+  durable reload;
+- `bye`: a terminal protocol/closing event;
+- SSE comments used as keepalives.
 
-The Activity tab retains at most 300 messages in one browser tab. History
-provides durable pagination. Terminal CSI styling is stripped and message text
-is rendered through text nodes, never interpreted as markup.
+The web feed intentionally projects durable message events. Native system and
+task watch events are not included in this view. A jump in global sequence
+numbers is not itself loss, because an identity may be scoped away from messages
+between other participants. Only `gap` declares an incomplete view.
 
-## Mutation outcomes
+The browser maintains at most the most recent 300 live messages in a tab. Use
+History for durable pagination.
 
-The browser distinguishes:
+Message bodies are rendered only through text nodes. Terminal CSI styling is
+removed before display (including the replacement form produced at the JSON
+control-character boundary); the browser never interprets terminal escapes as
+markup or control instructions.
 
-| Outcome | Meaning | Correct response |
-|---|---|---|
-| Rejected | Hub policy returned <code>ok:false</code> | Correct the request; do not assume a change |
-| <code>not_sent</code> | Request could not be written to the hub | Retry is safe |
-| <code>unknown</code> | Request was written but acknowledgement was lost or malformed | Reload current state before retrying |
-| <code>applied_stale</code> | Mutation succeeded but card refresh failed | Reload; do not repeat the mutation |
+## Files and transfers
 
-This is essential for safe administrative control over an unreliable network.
+When `[web] shared` is configured, `pzweb` can:
+
+- list the exchange root and one exact team directory level;
+- download a named shared path in chunks;
+- upload base64 chunks with an explicit upload ID and offset;
+- publish only after the hub verifies the whole-file digest;
+- delete a named entry through descriptor-anchored, no-follow operations.
+
+Its value must exactly match the hub's `[shared] dir` and expose the same
+external mount. The tree is outside the built-in backup/restore boundary; pzweb
+does not create a second copy. Keep credentials and backup bundles out of it.
+
+Normal deletion of a non-empty directory is rejected with a count. Recursive
+deletion must be explicitly requested and may report a partial outcome if an
+entry changes during the operation. Symlinks are never followed; deleting a
+symlink deletes the link itself.
+
+## Failure semantics
+
+The browser API separates four important outcomes:
+
+- **Rejected**: the hub answered `ok:false`; the requested change did not pass
+  its policy.
+- **`not_sent`**: the adapter could not write the request; retry is safe.
+- **`unknown`**: the request was written but its acknowledgement was lost or
+  malformed; do not repeat it until current state has been re-read.
+- **`applied_stale`**: the mutation was acknowledged, but the follow-up card
+  refresh failed; the mutation is applied and the view must be reloaded.
+
+This distinction prevents a lost response from turning into a duplicated
+message, task, or workflow change.
 
 ## Resource controls
 
+The implementation caps:
+
 - 256 simultaneous HTTP connections globally;
-- 64 per source address;
-- 16 SSE feeds per source address;
+- 64 connections per source address;
+- 16 live SSE feeds per source address;
 - 64 KiB request bodies;
-- 2 MiB per static asset;
-- 32 MiB complete preloaded static tree;
-- a 12-second total hub-call budget.
+- 2 MiB per static asset and 32 MiB for the complete static tree;
+- hub calls to a 12-second total budget.
 
-Static assets load into memory at startup, so frontend changes require a
-pzweb restart. Responses include content-derived ETags, same-origin Content
-Security Policy, frame denial, MIME-sniffing denial, and referrer suppression.
+Static assets are loaded into memory at startup and served with content-derived
+ETags. Security headers include a same-origin Content Security Policy,
+`nosniff`, `no-referrer`, and frame denial.
 
-## Service account boundary
+## Registry and service boundaries
 
-Run pzweb under a dedicated <code>pzweb</code> account. It needs only:
+Structure, history, task, workflow, and application HTTP handlers construct
+native bus requests and project the hub replies. `pzweb` never opens
+`/var/lib/pizarra/org.sqlite`, reads registry INI sections, or maintains a local
+copy of organization state. Restarting `pzweb` therefore does not reload a
+second registry; current cards always come from `pizarra`.
 
-- read access to its owner-only config and web assets;
+An example `systemd/pzweb.service` is included. Its shipped `root:root` setting
+matches the current consolidated deployment and migration default; it reads
+`/etc/pizarra/pzweb.conf` and assets below
+`/usr/local/share/pizarra/web/apps`. A dedicated `pzweb` account is preferable
+for a new installation, but the file owner, service `User`/`Group`, and
+`PZWEB_OWNER`/`PZWEB_GROUP` migration settings must be changed together. Review
+every path, address, and permission before enabling it. The service account
+needs:
+
+- read access to its mode-`0600` `pzweb.conf` and installed web assets;
 - network access to the hub;
-- narrowly granted optional shared-file access; and
-- no access to the hub master config, store, or hub user's terminal server.
+- optional access to the shared root, granted narrowly with a dedicated group
+  or ACL and without access to the hub config or store;
+- no general interactive or administrative OS access beyond those needs.
 
-## Screenshots
-
-| Activity | Workflow control |
-|---|---|
-| [![Activity](https://raw.githubusercontent.com/garacil/pizarra/main/screenshots/web-activity.png)](https://github.com/garacil/pizarra/blob/main/screenshots/web-activity.png) | [![Workflows](https://raw.githubusercontent.com/garacil/pizarra/main/screenshots/web-workflows.png)](https://github.com/garacil/pizarra/blob/main/screenshots/web-workflows.png) |
-| Tasks | Structure |
-| [![Tasks](https://raw.githubusercontent.com/garacil/pizarra/main/screenshots/web-tasks.png)](https://github.com/garacil/pizarra/blob/main/screenshots/web-tasks.png) | [![Structure](https://raw.githubusercontent.com/garacil/pizarra/main/screenshots/web-structure.png)](https://github.com/garacil/pizarra/blob/main/screenshots/web-structure.png) |
-
-See the complete [[Gallery]], [[Web API]], [[Security Model]], and the canonical
-[web-console documentation](https://github.com/garacil/pizarra/blob/main/docs/web-console.md).
+Use the HTTP interface only on a trusted private network. A successful login is
+not transport encryption.

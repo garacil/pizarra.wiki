@@ -1,172 +1,334 @@
-# Tiza CLI and Console
+# Command-line reference
 
-<code>tiza</code> is the native endpoint for every Pizarra interaction. One
-binary provides three roles:
+`pizarra` runs the hub. `tiza` provides every native client role: one-shot
+commands, the interactive human console, and the remote host daemon.
 
-1. one-shot command client;
-2. interactive human terminal console; and
-3. remote host daemon.
+Examples below assume `TIZA_CONF` points to the intended identity. In services
+and scripts, prefer `--config /absolute/path`.
 
-## Configuration selects identity
+## `pizarra`
 
-~~~text
+```text
+pizarra [--config PATH] [--migrate-only] [--version]
+```
+
+| Command | Effect |
+|---|---|
+| `pizarra --config PATH` | Run the hub with an explicit INI file |
+| `pizarra --migrate-only` | Initialize/upgrade/import and verify SQLite, then exit without a listener or watchdog |
+| `pizarra --version` | Print suite version and SQLite availability |
+| `pizarra --help` | Print the compact usage line |
+
+The hub remains in the foreground and handles SIGINT/SIGTERM cleanly.
+
+## `tiza` global behavior
+
+```text
 tiza [--config PATH] <command-or-destination> ...
-~~~
+```
 
-Resolution rules:
+- Identity always comes from `[pizarra] self` in the selected configuration.
+- A normal `--from` is ignored; use the correct identity file.
+- `TIZA_CONF` selects the configuration when `--config` is absent.
+- Inside a host-daemon-managed tmux session, the session's `@pizarra_conf`
+  option selects its identity file when neither `--config` nor `TIZA_CONF` is
+  present. A missing tagged path fails closed rather than falling back to the
+  host's default identity.
+- `--version`, `--help`, `manual`, and workflow help operate without a hub.
+- Human-readable tables are used on a terminal; redirected output is plain.
+- A command that reaches the hub is still subject to its identity and authority
+  checks.
 
-- <code>--config /absolute/path</code> is the clearest choice for services and
-  scripts;
-- <code>TIZA_CONF</code> is used when the option is absent;
-- identity comes from <code>[pizarra] self</code>;
-- the matching secret binds that identity at the hub; and
-- a normal sender-label option cannot override the bound identity.
+## Messaging and inbox
 
-Example:
+| Command | Meaning |
+|---|---|
+| `tiza <team> <message...>` | Send to a team by name or numeric ID |
+| `tiza all <message...>` | Send one durable copy to every other team |
+| `tiza @<group> <message...>` | Send to all non-excluded group members |
+| `tiza <group> <message...>` | Bare group name; a team wins a name collision |
+| `tiza <dest> --file PATH` | Use a file as a multiline body; `-` reads stdin |
+| `tiza inbox` | Show unread messages and advance through returned entries |
+| `tiza inbox --keep` | Peek without advancing the cursor |
+| `tiza inbox --all` | Show history rather than only unread entries |
 
-~~~ini
-[pizarra]
-host = 127.0.0.1
-port = 7010
-secret = <unique-builder-secret>
-self = builder
-~~~
+Message files are capped at 256 KiB. The native line frame is capped at 1 MiB.
+When a destination is temporarily unavailable, a successful send reports
+`queued`; retry is automatic.
 
-## One-shot client
+## Human terminal console
 
-~~~sh
-tiza reviewer "Verify task 41."
-tiza inbox --keep
-tiza task list open builder
-tiza wf show release-check --detail
-tiza team list
-tiza fleet
-tiza ver
-~~~
-
-Human-readable tables are used on a terminal; redirected output is plain.
-Every command that reaches the hub is subject to identity and authority checks.
-
-## Interactive console
-
-~~~sh
+```sh
 tiza chat
 tiza chat --plain
-~~~
+```
 
-Normal mode provides a live feed, color, line editing, UTF-8-aware backspace,
-cursor movement, persistent command history, and redraw-safe incoming events.
+Normal mode provides a live bus feed, colors, line editing, UTF-8-aware
+backspace, cursor movement, persistent Up/Down history, and redraw-safe incoming
+events. `--plain` is suitable for limited terminals or redirected input.
 
-Send messages:
+Sending:
 
-~~~text
+```text
 builder: short message
 @release: message to the group
-/send reviewer short message
-/msg reviewer
+/send builder short message
+/msg builder
 first line
 second line
 .
-/file builder /srv/private/request.txt
-~~~
+/file builder /path/to/message.txt
+```
 
-Useful control commands:
+In compose mode, a line containing only `.` sends and `/cancel` aborts.
 
-~~~text
-/teams
-/tree
-/inbox
-/log 50
-/full 108
-/task list open
-/wf show release-check
-/fleet
-/help workflow
-/clear
-/quit
-~~~
+Principal console commands:
 
-The console reconnects its watch stream from the last processed sequence. It
-acknowledges event batches only after rendering them.
-
-## Endpoint daemon
-
-Run a remote host:
-
-~~~sh
-tiza --config /etc/tiza/tiza.conf daemon
-~~~
-
-The daemon can:
-
-- maintain declared terminal sessions;
-- deliver messages using a named bracketed-paste buffer and one Enter;
-- persist per-team receipt state for restart-safe deduplication;
-- accept direct push on a private listener;
-- maintain preferred reverse-dial channels;
-- report version and optional activity;
-- apply configured delivery holds; and
-- stage, verify, install, test, and roll back endpoint updates.
-
-Example reverse-dial configuration:
-
-~~~ini
-[pizarra]
-host = 10.0.0.10
-port = 7010
-secret = <unique-reviewer-secret>
-self = reviewer
-
-[daemon]
-dial = on
-state = /var/lib/tiza/tiza.state
-
-[session:reviewer]
-tmux_session = pizarra-reviewer
-launch = <interactive-terminal-program>
-workdir = /srv/reviewer/project
-~~~
-
-The daemon and its managed sessions should normally run under the same
-dedicated operating-system account. Setting a session <code>user</code> makes
-the daemon invoke account switching and therefore requires an explicitly
-privileged topology.
-
-## Principal command families
-
-| Family | Examples |
+| Command | Meaning |
 |---|---|
-| Messaging | <code>tiza TEAM MESSAGE</code>, <code>all</code>, <code>@group</code>, <code>inbox</code> |
-| Tasks | <code>task add</code>, <code>list</code>, <code>show</code>, <code>note</code>, <code>assign</code>, <code>done</code> |
-| Workflows | <code>wf create</code>, <code>step</code>, <code>start</code>, <code>done</code>, <code>error</code>, <code>fixed</code>, <code>verify</code> |
-| Organization | <code>team</code>, <code>group</code>, <code>project</code>, <code>app</code>, <code>tree</code> |
-| Context | <code>header show</code>, <code>header set</code>, <code>header note</code> |
-| Files | <code>share</code>, <code>files</code>, <code>put</code>, <code>get</code>, <code>cat</code> |
-| Operations | <code>hold</code>, <code>fleet</code>, <code>ver</code>, <code>backup</code>, <code>restore</code>, <code>update</code> |
+| `/teams` | Refresh team index |
+| `/tree` | Show hierarchy |
+| `/inbox` | Read the console inbox |
+| `/log [n]` | Show recent bus history |
+| `/full <seq>` | Expand a message cached in this console session |
+| `/task ...` | Task commands |
+| `/wf ...` | Workflow commands |
+| `/team ...` | Team registry |
+| `/group ...` | Group registry |
+| `/project ...` | Project registry |
+| `/app ...` | Application registry and manuals |
+| `/header ...` | Delivery-header settings |
+| `/share ...`, `/files ...`, `/cat ...` | Shared-file operations |
+| `/fleet`, `/update ...` | Fleet status and update |
+| `/clear`, `/quit` | Clear or exit |
+| `/help [topic]` | Embedded task-oriented manual |
 
-## Local help
+The watch stream reconnects from its last processed sequence. The console sends
+batched acknowledgements only after events have been rendered.
 
-~~~sh
+## Tasks
+
+```text
+tiza task add <team|-> <title...> [--milestone LABEL] [--parent ID]
+tiza task done <id>
+tiza task reopen <id>
+tiza task delete <id>
+tiza task note <id> <text...>
+tiza task assign <id> <team|->
+tiza task list [open|done|all|STATE] [team|@group]
+tiza task show <id>
+```
+
+`-` means backlog/unassigned. Task states are open strings; `done`,
+`superseded`, and `cancelled` are terminal in the current engine. A workflow
+may gate state and assignment changes for linked tasks.
+
+Deleting a task is refused when it is linked to a workflow or has subtasks.
+Notes are append-only, attributed, and timestamped.
+
+## Workflows
+
+`wf` and `workflow` are equivalent:
+
+```text
+tiza wf create <name> <group>
+tiza wf step <name> <team> <milestone...> [--after K[,K...]|0] [--eta 4h]
+tiza wf start <name>
+tiza wf done <name> [step|-] ["how tested..."]
+tiza wf error <name> <why...> [--step N]
+tiza wf fixed <name> <what-fixed-and-how-tested...>
+tiza wf verify <name> ok|fail [note...]
+tiza wf show <name> [--from K] [--depth N] [--detail]
+tiza wf tasks <name>
+tiza wf list [--mine] [--team TEAM]
+```
+
+Draft editing and history:
+
+```text
+tiza wf insert <name> <team> <milestone...> --after K [--eta 4h]
+tiza wf remove <name> <step>
+tiza wf set <name> <step> team|milestone|after|eta <value...>
+tiza wf set <name> eta <duration|off|factory>
+tiza wf set <name> strict on|off
+tiza wf clone <source> <new-name> [group]
+tiza wf history <name>
+tiza wf undo <name> [snapshot]
+tiza wf save <name> [file.wf.json]
+tiza wf restore <name> <file.wf.json>
+tiza wf export <name> [file.sqlite|file.sql|file.mmd|file.dot]
+tiza wf abort <name> [why...]
+tiza wf delete <name> [why...]
+```
+
+`--after 0` makes a root. Multiple dependencies form a join. A dependency may
+also reference another workflow as `other-workflow#3`. See
+[[Workflow Engine]] for authority and lifecycle rules.
+
+## Teams and hierarchy
+
+```text
+tiza team list
+tiza team show <name> [--detail]
+tiza team add <name> <speciality...> [--parent TEAM]
+              [--remote HOST[:PORT]] [--session NAME|-]
+              [--launch COMMAND] [--prompt TEXT]
+tiza team set <name> <field> <value...>
+tiza team remove <name>
+tiza tree
+```
+
+Settable fields are `prompt`, `speciality`, `parent`, `launch`, `session`,
+`user`, `project`, `slave`, `workdir`, `hold_when_blocked`, `host`, `dial`,
+`delegate`, and `secret`. Prefer
+`tiza team set <name> secret --file PATH|-` so credentials do not enter argument
+history. `secret`, `delegate`, `host`, and `dial` require the real `console`
+identity rather than delegated team authority.
+
+All team, group, project, application, manual, and application/project changes
+are committed to the authoritative `org.sqlite` registry. They do not create or
+rewrite registry sections in `pizarra.conf`.
+
+Removing a team does not kill its terminal session and does not erase its task
+history. Referential and open-work checks may refuse removal.
+
+## Groups and projects
+
+```text
+tiza group list [name]
+tiza group show <name>
+tiza group add <name> <team...>
+tiza group remove <name> [team...]
+tiza group boss <name> <team>
+tiza group project <name> <project>
+tiza group exclude <name> [team...]
+tiza group onidle <name> off|boss|all|team[,team]
+tiza group onidlemsg <name> [text...]
+tiza group onidlefrom <name> [identity]
+tiza group onidlereply <name> [identity]
+tiza group onblock <name> alarm|log|default
+tiza group header <name> [standing instruction...]
+```
+
+`group remove <name>` deletes the group; adding team arguments removes only
+those members. `exclude` replaces the complete muted set; no members clears it.
+`onblock log` records detected permission blocks quietly for the group;
+`alarm` selects the loud operator alarm and `default` clears the group override
+back to that normal behavior. A non-excluded membership in any `log` group is
+enough to make that team's block log-only; another group's `alarm` does not
+override it. The real console, a team delegated the `group` family, or that
+group's boss may change this policy; an ordinary member may not. The command
+does not change hold or `auto_enter` policy.
+
+```text
+tiza project list
+tiza project show <name>
+tiza project boss <name> <team>
+tiza project remove <name>
+```
+
+Assigning a boss to a new name creates the project. Removal is refused while
+teams or groups still refer to it.
+
+## Applications
+
+```text
+tiza app list [team]
+tiza app show <name>
+tiza app add <name> --team TEAM [--repo URL] [--path PATH]
+             [--purpose TEXT] [--detail TEXT]
+tiza app set <name> team|repo|path|purpose|detail <value...>
+tiza app remove <name>
+tiza app doc <name>
+tiza app doc <name> --file FILE
+tiza app doc <name> --at <snapshot>
+tiza app history <name>
+tiza app undo <name> <snapshot>
+tiza app project <name> <project> [--role TEXT]
+tiza app unproject <name> <project>
+```
+
+Each application has one responsible team but may participate in several
+projects, with a different role in each. Manuals and changes are historized.
+
+## Delivery-header configuration
+
+```text
+tiza header show
+tiza header short
+tiza header full
+tiza header set <key> <value>
+tiza header note [standing instruction...]
+```
+
+Supported keys are `mode` plus the `[header]` keys described in
+[[Configuration Reference]]; `mode` selects the `[server] header` value
+(`short` or `full`). These commands affect context delivered to the whole fleet
+and require appropriate authority.
+
+## Shared files
+
+```text
+tiza share <team|console> <file> [note...]
+tiza files [team|console]
+tiza put [<dest>] <file> [note...]
+tiza get <shared-path> [local-file]
+tiza cat <shared-path>
+```
+
+- `share` copies through a locally mounted shared directory.
+- `put` uploads over the bus for a host without that mount.
+- `get` and `cat` retrieve over the bus.
+- A local `share` consumer must see the same absolute mount configured as hub
+  `[shared] dir`; pzweb `[web] shared` must name it exactly as well.
+- The shared tree is external exchange data, not `/var/lib/pizarra` state, and
+  is excluded from built-in backup and restore.
+- Transfers are limited to 10 MiB, chunked under the wire cap, and verified by
+  SHA-256 before final publication.
+- Destination basenames begin with an alphanumeric character and otherwise use
+  only letters, digits, dot, underscore, and hyphen.
+- Collisions produce `.2`, `.3`, and later names; existing files are not
+  overwritten.
+
+## Activity and delivery holds
+
+```text
+tiza hold <team> on|off
+tiza fleet
+tiza ver
+```
+
+Activity sampling is configured per host-daemon session. A reliable blocked
+report may auto-hold a team when `hold_when_blocked` is enabled; heuristic
+reports alarm but do not automatically hold. Manual holds keep messages pending
+until released.
+
+## Backup, restore, and updates
+
+```text
+tiza backup [directory] [--force]
+tiza backup verify <directory>
+tiza restore <directory> --dry-run
+tiza restore <directory> --confirm [--force]
+tiza update <team|all> [--force]
+```
+
+Backups contain credentials. Verification is local. Restore requires the hub to
+be stopped and discovers its target configuration explicitly; use a dry run
+first. Update installs the release published by the hub, not an arbitrary
+version supplied by the caller.
+
+See [[Operations Runbook]] before using these commands.
+
+## Local manual and version
+
+```text
 tiza --help
 tiza manual
 tiza wf help
 tiza --version
 tiza ver
-~~~
+```
 
-<code>--version</code> is local. <code>ver</code> also queries the configured
-hub.
-
-## Safe scripting
-
-- Always pass an absolute <code>--config</code> path.
-- Keep the file mode owner-only.
-- Treat a successful queued send as accepted durable work, not immediate
-  execution.
-- After an unknown outcome, read state before repeating a mutation.
-- Parse documented machine responses only where the command promises them;
-  ordinary redirected tables are human-oriented.
-- Do not share one credential file between unrelated identities.
-
-The exact, complete command reference is
-[docs/cli.md](https://github.com/garacil/pizarra/blob/main/docs/cli.md).
+`--version` reports only the local binary. `ver` also queries the hub when a
+configuration is available.

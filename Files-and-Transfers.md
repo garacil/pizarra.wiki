@@ -23,6 +23,11 @@ tiza cat reviewer/report.txt
 
 The browser provides the same guarded exchange through Files and Transfers.
 
+The exchange may be an NFS mount. Configure one absolute path—portable examples
+use `/mnt/pizarra-shared`—as both hub `[shared] dir` and pzweb `[web] shared`.
+Every host using `tiza share` must see the same mount at that path; hosts without
+it should use bus-mediated `put` and `get`.
+
 ## Namespace
 
 The public exchange is intentionally shallow:
@@ -61,7 +66,7 @@ Native transfers use:
 sequenceDiagram
     participant C as Client
     participant H as Hub
-    participant F as Private shared root
+    participant F as External shared root
     C->>H: first chunk with destination, name, ID, and offset 0
     loop exact offsets
         C->>H: base64 chunk
@@ -116,8 +121,14 @@ validates them.
 ## Operational rules
 
 - Keep the shared root outside source repositories and web static assets.
+- Keep it outside `/var/lib/pizarra`; it is external exchange data, not hub
+  state or a registry.
 - Grant each service account only the paths it requires.
-- Do not use the exchange for backups; backups contain credentials.
+- Never store credentials or backup bundles in the exchange.
+- Built-in migration and retirement preserve the path references but do not
+  copy, move, archive, or delete the external tree.
+- Built-in backup/restore retains only the hub config's path reference, not
+  shared content; use a coordinated external snapshot for recovery.
 - Do not use it as an update release root.
 - Review collision-renamed results instead of assuming the requested name.
 - Keep large artifacts in a system designed for them and share a reference.

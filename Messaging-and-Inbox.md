@@ -9,7 +9,7 @@ unavailable destination reports <code>queued</code>; the watchdog retries it.
 The selected Tiza configuration determines the sender identity:
 
 ~~~sh
-TIZA_CONF=/etc/tiza/builder.conf \
+TIZA_CONF=/etc/pizarra/agents/builder.conf \
   tiza reviewer "Please verify task 41 against the acceptance criteria."
 ~~~
 

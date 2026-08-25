@@ -148,14 +148,13 @@ paths belong only in private configuration.
 
 For a remote host that cannot accept inbound connections, prefer reverse dial:
 
-Hub team:
+Create the authoritative team through the console identity. Start inbox-only so
+the intermediate state cannot launch a local session, then enable reverse dial:
 
-~~~ini
-[team:2]
-name = reviewer
-speciality = Independent review and verification
-secret = <unique-reviewer-secret>
-dial = on
+~~~sh
+tiza team add reviewer "Independent review and verification" --session -
+tiza team set reviewer secret --file /run/secrets/pizarra-reviewer
+tiza team set reviewer dial on
 ~~~
 
 Endpoint:
@@ -169,7 +168,7 @@ self = reviewer
 
 [daemon]
 dial = on
-state = /var/lib/tiza/tiza.state
+state = /var/lib/pizarra/tiza.state
 
 [session:reviewer]
 tmux_session = pizarra-reviewer
@@ -185,19 +184,16 @@ encrypted independently; the native protocol itself is cleartext.
 
 Not every identity needs a terminal:
 
-~~~ini
-[team:90]
-name = audit-view
-speciality = Reads scoped operational messages
-secret = <unique-audit-secret>
-tmux_session = -
+~~~sh
+tiza team add audit-view "Reads scoped operational messages" --session -
+tiza team set audit-view secret --file /run/secrets/pizarra-audit-view
 ~~~
 
 Messages are durable and available through:
 
 ~~~sh
-TIZA_CONF=/etc/tiza/audit-view.conf tiza inbox --keep
-TIZA_CONF=/etc/tiza/audit-view.conf tiza inbox
+TIZA_CONF=/etc/pizarra/agents/audit-view.conf tiza inbox --keep
+TIZA_CONF=/etc/pizarra/agents/audit-view.conf tiza inbox
 ~~~
 
 Use inbox-only identities for narrowly scoped consumers. Grant wider watch or

@@ -1,190 +1,176 @@
-# Start Here
+# Quick start
 
-This guide creates a safe, loopback-only Pizarra 1.2.0 installation with one
-managed team, a human terminal console, and an optional browser console. It is
-the quickest path from source to a real autonomous workflow.
+This guide creates a loopback-only installation with one local team, a human
+terminal console, and an optional web console. Keep it on loopback until every
+credential and operating-system boundary has been reviewed.
 
-> Keep every listener on loopback until credentials, service accounts, terminal
-> ownership, and the independent encrypted network boundary have been reviewed.
+## 1. Install prerequisites
 
-## 1. Install the prerequisites
-
-You need a Unix-like host with:
+You need:
 
 - Free Pascal and its standard units;
-- GNU Make and the platform C linker toolchain;
-- <code>tmux</code> for managed terminal sessions; and
-- a loadable SQLite 3 library for registry writes, audit history, and online
-  backup.
+- GNU Make and GCC linker support;
+- `tmux` for managed terminal sessions;
+- `libsqlite3` at runtime for registry writes and audit history.
 
-Clone and build:
+Node.js and npm are not part of the build or test toolchain.
 
-~~~sh
-git clone https://github.com/garacil/pizarra.git
-cd pizarra
+Check the compiler and build the suite:
+
+```sh
 ./configure
 make check
 make
 make test
-~~~
+```
 
-The build produces <code>pizarra</code>, <code>tiza</code>, and
-<code>pzweb</code> in the repository root. Compiler warnings are fatal.
+`./configure` checks the required toolchain and supported release architecture,
+then writes an ignored `config.mk` containing installation paths only. Run
+`./configure --help` for `--prefix`, `--bindir`, and `--datadir`.
 
-Use <code>./configure --help</code> to select installation paths. The generated
-<code>config.mk</code> contains build paths only and is ignored by Git.
+The build creates `pizarra`, `tiza`, and `pzweb` in the repository root.
 
-## 2. Create private configuration
+## 2. Install and initialize the canonical layout
 
-Copy the fail-closed examples and restrict their permissions:
+Install binaries and browser assets:
 
-~~~sh
-install -m 600 conf/pizarra.conf.example conf/pizarra.conf
-install -m 600 conf/tiza.conf.example conf/tiza.conf
-install -m 600 conf/pzweb.conf.example conf/pzweb.conf
-~~~
+```sh
+sudo make install
+```
 
-Generate unique, long random values for:
+For a new machine, the first **implicit** root run creates the protected Unix
+layout, generates one random master credential, and writes matching hub and
+console files. `--migrate-only` performs that initialization and verifies the
+empty SQLite registry without opening a listener or watchdog:
 
-1. the hub master credential;
-2. every team credential;
-3. the dedicated pzweb team credential; and
-4. the browser login password.
+```sh
+sudo /usr/local/bin/pizarra --migrate-only
+```
 
-Never reuse the master credential as a team credential. Pizarra rejects empty,
-duplicated, or master-equal team credentials at startup.
+The result is:
 
-## 3. Configure a hub and one local team
+```text
+/etc/pizarra/pizarra.conf       bootstrap/static hub settings, mode 0600
+/etc/pizarra/tiza.conf          matching console identity, mode 0600
+/var/lib/pizarra/.pizarra-hub.lock
+                                persistent exclusive hub/restore lock, mode 0600
+/var/lib/pizarra/releases/      endpoint release root, mode 0700
+/var/lib/pizarra/org.sqlite     authoritative organization registry
+/var/lib/pizarra/work.sqlite    task projection/history
+/var/lib/pizarra/apps.sqlite    retained legacy compatibility database
+/var/log/pizarra/pizarra.log    hub log
+/usr/local/share/pizarra/web/apps/
+```
 
-Replace every placeholder and use absolute private paths:
+The generated listeners are loopback-only and `[registry] authority = sqlite`.
+If you supply `--config` or `PIZARRA_CONF`, the path is strict and no first-run
+files are generated. An alternative manual installation may copy the public
+examples into `/etc/pizarra`, but every placeholder secret must be replaced and
+the directories/files must retain their documented modes.
 
-~~~ini
-[server]
-listen = 127.0.0.1
-port = 7010
-secret = <master-secret>
-master_console_only = on
-header = short
+`pizarra.conf` is not a team registry. Do not add new `[team:*]`, `[group:*]`,
+`[project:*]`, or `[app:*]` sections; current organization state lives only in
+`org.sqlite` and is changed through the hub.
 
-[log]
-path = /absolute/private/path/pizarra.log
+## 3. Start the hub and register a local agent team
 
-[store]
-dir = /absolute/private/path/store
+Start the hub in one terminal:
 
-[prompts]
-global = Work through pizarra, report progress, and verify before completion.
+```sh
+sudo /usr/local/bin/pizarra
+```
 
-[team:1]
-name = builder
-speciality = Implements and verifies assigned work
-prompt = Report evidence and close completed tasks.
-secret = <builder-secret>
-tmux_session = pizarra-builder
-launch = <interactive-terminal-program>
-workdir = /absolute/path/to/the/project
-~~~
+In another terminal, create the team through the generated console identity:
 
-The <code>launch</code> value is executed by a shell and must start an
-interactive terminal program that accepts pasted input. Treat it as trusted
-code. Omit the optional team <code>user</code> when the hub and session run
-under the same operating-system account.
+```sh
+sudo /usr/local/bin/tiza team add builder \
+  "Implements and verifies assigned work" --session pizarra-builder
+sudo /usr/local/bin/tiza team set builder workdir /absolute/path/to/the/project
+sudo /usr/local/bin/tiza team set builder prompt \
+  "Be concise. Report evidence and close completed tasks."
+```
 
-Inside the managed session, select a team-bound Tiza configuration:
+Give every agent a unique bound credential. Store that same value in a private
+identity file such as `/etc/pizarra/agents/builder.conf`, then load it into the
+registry without placing it in argument history:
 
-~~~ini
+```sh
+sudo install -d -m 0711 -o root -g root /etc/pizarra/agents
+sudo /usr/local/bin/tiza team set builder secret --file /secure/builder.secret
+```
+
+The identity file has this shape and must be mode `0600`, owned by the account
+that runs the session:
+
+```ini
 [pizarra]
 host = 127.0.0.1
 port = 7010
-secret = <builder-secret>
+secret = <the-exact-builder-secret>
 self = builder
-~~~
+```
 
-Point the session at this file with <code>TIZA_CONF</code> or include that
-environment assignment in the launch command. Identity comes from
-<code>self</code>; an ordinary command-line sender label cannot override it.
+Configure the reviewed interactive agent wrapper as the tmux launch program:
 
-## 4. Configure the human console
+```sh
+sudo /usr/local/bin/tiza team set builder launch \
+  "bash -lc 'export TIZA_CONF=/etc/pizarra/agents/builder.conf; exec /usr/local/bin/start-ai-agent'"
+```
 
-Use the master credential only for the console identity:
+The hub watchdog creates `pizarra-builder` on its next pass and starts the agent
+in the configured `workdir`. `launch` is executable code; use only a reviewed
+command. If the hub/session uses another operating-system account, change the
+file ownership, service `User`/`Group`, and registry `user` coherently.
 
-~~~ini
-[pizarra]
-host = 127.0.0.1
-port = 7010
-secret = <master-secret>
-self = console
-~~~
+## 4. Use the human console
 
-Start the hub and console in separate terminals:
+The generated `/etc/pizarra/tiza.conf` identifies as `console` with the matching
+master credential:
 
-~~~sh
-./pizarra --config conf/pizarra.conf
-./tiza --config conf/tiza.conf chat
-~~~
+```sh
+sudo /usr/local/bin/tiza chat
+```
 
-The watchdog creates the declared <code>pizarra-builder</code> session when it
-is absent.
+In the console:
 
-Send useful work from chat:
-
-~~~text
+```text
 builder: Report your identity and current open tasks.
 /task add builder Inspect the project and propose a verified first change
 /task list open builder
 /teams
 /tree
-~~~
+```
 
-The equivalent one-shot commands are:
+Equivalent one-shot commands are:
 
-~~~sh
-./tiza --config conf/tiza.conf builder "Report your identity and current open tasks."
-./tiza --config conf/tiza.conf task add builder "Inspect the project and propose a verified first change"
-./tiza --config conf/tiza.conf task list open builder
-~~~
+```sh
+sudo /usr/local/bin/tiza builder "Report your identity and current open tasks."
+sudo /usr/local/bin/tiza task add builder \
+  "Inspect the project and propose a verified first change"
+sudo /usr/local/bin/tiza task list open builder
+```
 
-## 5. Create a real cooperative workflow
+## 5. Add the web console
 
-First define an existing group with the intended members, then build a draft:
+`pzweb` needs an inbox-only, identity-bound team with every administrative
+family. Create it through the hub, not in `pizarra.conf`:
 
-~~~sh
-./tiza --config conf/tiza.conf wf create release-check release
-./tiza --config conf/tiza.conf wf step release-check builder "Build candidate" --after 0 --eta 2h
-./tiza --config conf/tiza.conf wf step release-check tester "Run system tests" --after 1 --eta 1h
-./tiza --config conf/tiza.conf wf step release-check reviewer "Review security boundary" --after 1
-./tiza --config conf/tiza.conf wf step release-check console "Approve publication" --after 2,3
-./tiza --config conf/tiza.conf wf show release-check
-./tiza --config conf/tiza.conf wf start release-check
-~~~
+```sh
+sudo /usr/local/bin/tiza team add pzweb \
+  "Private operational web console" --session -
+sudo /usr/local/bin/tiza team set pzweb secret --file /secure/pzweb-team.secret
+sudo /usr/local/bin/tiza team set pzweb delegate \
+  "team,group,project,app,task,workflow,watch,backup,update,header"
+```
 
-Branches 2 and 3 activate together after step 1. Each active team-owned step
-receives a linked task and an explicit start notice. The console gate waits for
-both branches and receives a human notice without creating a task.
+Install `/etc/pizarra/pzweb.conf` with the same bound team secret and a separate
+HTTP password digest:
 
-See [[Workflow Engine]] for evidence gates, error recovery, independent
-verification, snapshots, undo, and exports.
-
-## 6. Add the browser console
-
-Create a dedicated inbox-only hub team:
-
-~~~ini
-[team:90]
-name = pzweb
-speciality = Private operational web console
-secret = <unique-web-team-secret>
-tmux_session = -
-delegate = team, group, project, app, task, workflow, watch, backup, update, header
-~~~
-
-Configure pzweb with the same bound identity:
-
-~~~ini
+```ini
 [pizarra]
 host = 127.0.0.1
 port = 7010
-secret = <unique-web-team-secret>
+secret = <the-exact-pzweb-team-secret>
 self = pzweb
 
 [web]
@@ -193,52 +179,76 @@ port = 7080
 allow_from = 127.0.0.1
 host = 127.0.0.1:7080
 origin = http://127.0.0.1:7080
-static = web/apps
+static = /usr/local/share/pizarra/web/apps
 user = operator
-password_sha256 = <64-lowercase-hex-sha256-digest>
-~~~
+password_sha256 = <64-lowercase-hex-sha256-of-the-password>
+```
 
-The configuration must be a regular, non-symlinked file with mode exactly
-<code>0600</code>. Start the console and open its exact configured address:
+The file must be a regular, non-symlinked file with permissions exactly `0600`.
+Start it and open `http://127.0.0.1:7080/`:
 
-~~~sh
-chmod 600 conf/pzweb.conf
-./pzweb --config conf/pzweb.conf
-~~~
+```sh
+sudo /usr/local/bin/pzweb
+```
 
-Read [[Web Console]] before changing the address, source allowlist, Host, or
-Origin contract.
+The browser uses the original HTTP password, not its digest. `pzweb` does not
+open `org.sqlite` or parse registry files; every organization view and registry
+mutation is proxied to the running hub over its authenticated bus connection.
 
-## 7. Verify the installation
+## 6. Add a remote team host
 
-~~~sh
-./pizarra --version
-./tiza --version
-./pzweb --version
-./tiza --config conf/tiza.conf ver
-./tiza --config conf/tiza.conf fleet
-./tiza --config conf/tiza.conf team list
-./tiza --config conf/tiza.conf inbox --keep
-~~~
+Create a push-delivered team through the console identity:
 
-Then test:
+```sh
+sudo /usr/local/bin/tiza team add reviewer \
+  "Reviews changes and verifies recovery" --remote 192.0.2.42:7011
+sudo /usr/local/bin/tiza team set reviewer secret --file /secure/reviewer.secret
+```
 
-- one immediate delivery;
-- one queued delivery while an endpoint is unavailable;
-- exactly one terminal injection after reconnection;
-- one task note and state transition;
-- one branching workflow with a join;
-- one explicit inbox acknowledgement; and
-- browser startup and live activity on loopback.
+On that private host, create `/etc/pizarra/tiza.conf`:
 
-## Where to go next
+```ini
+[pizarra]
+host = 192.0.2.10
+port = 7010
+secret = <reviewer-secret>
+self = reviewer
 
-- Model the team: [[Organization Model]]
-- Learn day-to-day commands: [[Tiza CLI and Console]]
-- Understand durable delivery: [[Messaging and Inbox]]
-- Deploy remote endpoints: [[Deployment Topologies]]
-- Harden the installation: [[Security Model]]
-- Operate backups and upgrades: [[Operations Runbook]]
+[daemon]
+listen = 192.0.2.42
+port = 7011
+secret = <hub-master-secret>
+state = /var/lib/pizarra/tiza.state
 
-The exhaustive versioned guide is
-[docs/quickstart.md](https://github.com/garacil/pizarra/blob/main/docs/quickstart.md).
+[session:reviewer]
+tmux_session = pizarra-reviewer
+launch = <interactive-agent-command>
+workdir = /srv/reviewer/project
+```
+
+The current push path authenticates hub-to-daemon delivery with the hub master
+secret. Keep both ports private and prefer reverse dial when that credential
+must not leave the control host. For reverse dial, set `dial = on` in the daemon
+INI and `tiza team set reviewer dial on`, then clear the team host with
+`tiza team set reviewer host -`.
+
+## 7. Verify behavior
+
+Run these checks before opening a listener beyond loopback:
+
+```sh
+/usr/local/bin/pizarra --version
+/usr/local/bin/tiza --version
+/usr/local/bin/pzweb --version
+sudo /usr/local/bin/tiza ver
+sudo /usr/local/bin/tiza fleet
+sudo /usr/local/bin/tiza team list
+sudo /usr/local/bin/tiza group list
+sudo /usr/local/bin/tiza app list
+sudo /usr/local/bin/tiza inbox --keep
+```
+
+Then test one immediate delivery, one queued delivery while a host daemon is
+stopped, restart the daemon, and confirm exactly one terminal injection.
+
+Continue with [[Operations Runbook]] and [[Security Model]].

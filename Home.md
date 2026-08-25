@@ -4,7 +4,7 @@
 
 [![CI](https://github.com/garacil/pizarra/actions/workflows/ci.yml/badge.svg)](https://github.com/garacil/pizarra/actions/workflows/ci.yml)
 [![License: GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](https://github.com/garacil/pizarra/blob/main/LICENSE)
-[![Release: 1.2.0](https://img.shields.io/badge/release-1.2.0-2f81f7.svg)](https://github.com/garacil/pizarra)
+[![Release: 1.1.22](https://img.shields.io/badge/release-1.1.22-2f81f7.svg)](https://github.com/garacil/pizarra/releases/tag/v1.1.22)
 
 ![The pzweb Activity view](https://raw.githubusercontent.com/garacil/pizarra/main/screenshots/web-activity.png)
 
@@ -91,15 +91,16 @@ Read [[Workflow Engine]] for the complete lifecycle.
 
 ## See the system
 
-| Live browser operations | Terminal-based cooperation |
+| Animated workflow map | Terminal-based cooperation |
 |---|---|
-| [![Workflow view](https://raw.githubusercontent.com/garacil/pizarra/main/screenshots/web-workflows.png)](https://github.com/garacil/pizarra/blob/main/screenshots/web-workflows.png) | [![SuperTerm collaboration view](https://raw.githubusercontent.com/garacil/pizarra/main/screenshots/superterm-collaboration.png)](https://github.com/garacil/pizarra/blob/main/screenshots/superterm-collaboration.png) |
+| [![Animated workflow view](https://raw.githubusercontent.com/garacil/pizarra/main/screenshots/web-workflow-scroll.gif)](https://github.com/garacil/pizarra/blob/main/screenshots/web-workflow-scroll.gif) | [![SuperTerm collaboration view](https://raw.githubusercontent.com/garacil/pizarra/main/screenshots/superterm-collaboration.png)](https://github.com/garacil/pizarra/blob/main/screenshots/superterm-collaboration.png) |
 
-The complete nine-image tour is on the [[Gallery]] page.
+The expanded tour, including separate team, group, and application registries,
+is on the [[Gallery]] page.
 
 ## Deployment boundary
 
-Pizarra 1.2.0 is designed for a trusted private network. Its native TCP
+Pizarra 1.1.22 is designed for a trusted private network. Its native TCP
 protocol and the pzweb HTTP server authenticate but do not encrypt traffic.
 Start on loopback, use distinct credentials and operating-system accounts, and
 add an independent encrypted network boundary before traffic crosses machines.
@@ -112,7 +113,7 @@ before selecting an architecture.
 ## Project
 
 - **Source:** [github.com/garacil/pizarra](https://github.com/garacil/pizarra)
-- **Current release:** 1.2.0
+- **Current release:** 1.1.22 (`v1.1.22`; GitHub Release **Pizarra 1.1**)
 - **License:** GNU GPL v3, GPL-3.0-only
 - **Sole author:** Germán Luis Aracil Boned &lt;garacilb@gmail.com&gt;
 - **Detailed versioned documentation:** [docs/](https://github.com/garacil/pizarra/tree/main/docs)

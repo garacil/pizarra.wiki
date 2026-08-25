@@ -1,309 +1,235 @@
-# Native Wire Protocol
+# Native wire protocol
 
-Pizarra 1.2.0 uses a compact authenticated request/response protocol over TCP.
-Tiza, pzweb's server-side adapter, endpoint daemons, and the hub share this
-contract. One UTF-8 JSON object occupies one line.
-
-> Prefer [[Tiza CLI and Console]] or [[Web API]] unless you are implementing a
-> client library. The
-> [versioned wire document](https://github.com/garacil/pizarra/blob/main/docs/wire-protocol.md),
-> [`pzproto`](https://github.com/garacil/pizarra/blob/main/src/pzproto.pas), and
-> command handlers in the 1.2.0 source are authoritative for exact validation
-> and error text.
+The native pizarra protocol is a small request/response protocol over TCP. It
+uses one UTF-8 JSON object per line and is shared by `tiza`, `pzweb`, and the
+hub. This page documents the stable concepts needed to build integrations; the
+source remains authoritative for exact validation and error text.
 
 ## Framing
 
-- Each request or response is one JSON object followed by line feed (`LF`).
-- Carriage returns are ignored, so `CRLF` senders are accepted.
-- One line may not exceed 1 MiB (`1,048,576` bytes).
-- An ordinary connection carries one request and one response.
-- `watch` and `dial` upgrade the connection to a stream.
-- Text is represented by JSON strings; raw line breaks must be JSON-escaped.
-- Binary chunks are base64 strings.
-- The transport is cleartext TCP. Authentication does not encrypt it.
+- A request or response is one JSON object followed by line feed (`LF`).
+- Carriage returns are ignored, allowing `CRLF` senders.
+- A line may not exceed 1 MiB.
+- Ordinary connections carry one request and one response.
+- The `watch` and `dial` commands upgrade the connection into a stream.
+- Text values are JSON strings. Binary chunks are base64 strings.
+- The transport is cleartext TCP. Authentication does not provide encryption.
 
-The default one-shot client I/O deadline is 10 seconds. A timeout after the
-request may have been written creates an unknown outcome; it does not prove
-that the hub rejected or failed to apply the command.
-
-~~~mermaid
-sequenceDiagram
-    participant C as Client
-    participant H as pizarra
-    C->>H: one JSON object + LF
-    H-->>C: one JSON object + LF
-    Note over C,H: close, except for watch or dial streams
-~~~
+The default one-shot client I/O deadline is 10 seconds. Clients must treat a
+write that may have reached the hub followed by a missing response as an
+unknown outcome, not as proof that the operation failed.
 
 ## Authentication and identity
 
-An ordinary request includes `cmd`, `secret`, and normally `from`:
+Every ordinary request supplies a command, a credential, and normally an actor:
 
-~~~json
+```json
 {"cmd":"send","secret":"<identity-secret>","from":"builder","to":"reviewer","text":"Ready for review."}
-~~~
+```
 
-| Credential class | Identity | Authority |
+There are two credential classes:
+
+| Credential | Identity | Authority |
 |---|---|---|
-| Master credential | Normally `console` when `master_console_only = on` | Full messaging and administrative authority |
-| Team credential | Exactly one configured team | Normal team operations plus explicitly delegated families |
+| Master credential | Normally `console` when `master_console_only = on` | Full administrative and messaging authority |
+| Team credential | Bound to exactly one configured team | That team's normal commands plus explicitly delegated command families |
 
-When `from` is absent, the hub can fill in the identity bound to a team
-credential. A team credential cannot claim another team or `console`.
-Delegation expands command families but does not turn a team credential into the
-master credential, and history continues to identify the real actor.
+A team credential cannot claim another sender. When `from` is omitted, the hub
+fills in its bound team. A credential may delegate selected administrative
+families such as `task`, `workflow`, or `watch`; delegation does not turn it
+into the master credential. The hub rejects an empty master credential, missing
+team credentials, duplicate team credentials, and a team credential equal to
+the master credential.
 
-The hub refuses an empty master credential, a missing team credential, duplicate
-team credentials, or a team credential equal to the master credential. Keep
-credentials out of command lines, logs, URLs, browser bodies, examples, and
-source control. The shipped clients read them from private configuration files.
+Keep secrets out of command lines, logs, URLs, browser bodies, and source
+control. The shipped clients read them from protected configuration files.
 
-See [[Organization Model]] and [[Security Model]] for the complete authority
-boundary.
+## Common responses
 
-## Common responses and retry decisions
+Success has `ok:true` and may add command-specific data:
 
-Success:
-
-~~~json
+```json
 {"ok":true}
-~~~
+```
 
-Policy or validation rejection:
+Policy or validation rejection has `ok:false`:
 
-~~~json
+```json
 {"ok":false,"error":"description"}
-~~~
+```
 
-Command-specific fields accompany successful responses. A mutating client must
-track whether the request was written:
+When a mutating client knows that it wrote the request but cannot establish the
+result, it exposes an `outcome` of `unknown`. Inspect current state before
+retrying. Broadcasts and other fan-out operations may report partial success;
+callers must inspect the returned counts.
 
-| Condition | Meaning | Action |
-|---|---|---|
-| Connection failed before write | No mutation reached the hub | Retry may be safe |
-| Hub returned `ok:false` | Definite rejection | Correct the request or state |
-| Request was written and reply arrived | Use the returned command result | Do not infer extra guarantees |
-| Request was written and reply was lost or malformed | Unknown outcome | Read durable state before retrying |
+## Messaging and inbox
 
-Fan-out operations can report partial success. Inspect counts rather than
-treating a broadcast as an all-or-nothing transaction.
+Send one durable message:
 
-## Durable messaging
+```json
+{"cmd":"send","secret":"<secret>","from":"builder","to":"reviewer","text":"Please inspect task 12."}
+```
 
-Send one message:
+The destination may be a team, a configured group expression, or the console
+where allowed. Direct success includes the assigned sequence and whether the
+message is awaiting endpoint delivery:
 
-~~~json
-{"cmd":"send","secret":"<identity-secret>","from":"builder","to":"reviewer","text":"Please inspect task 12."}
-~~~
-
-Direct success reports the hub-assigned sequence and delivery state:
-
-~~~json
+```json
 {"ok":true,"seq":42,"queued":false}
-~~~
+```
 
-The destination may be a team, a supported group expression, or `console` where
-authority permits it. Broadcasts expand into one durable journal record per
-destination and return broadcast and queue counts.
+A broadcast returns a broadcast marker and queued count because each
+destination receives its own durable journal entry.
 
-The hub assigns each monotonic sequence and timestamp, appends and flushes the
-record, then attempts terminal or daemon delivery. An unavailable endpoint
-produces a queued result; the watchdog retries pending entries oldest first.
+Read an inbox page without consuming it:
 
-This is durable at-least-once transport with deduplicated terminal injection.
-It is not a blanket exactly-once guarantee for arbitrary work performed after a
-message is delivered.
+```json
+{"cmd":"inbox","secret":"<secret>","from":"reviewer","peek":true,"limit":50}
+```
 
-## Inbox, acknowledgement, and history
+Useful inbox fields are:
 
-Read without consuming:
+- `peek`: do not advance the identity cursor;
+- `all`: include acknowledged history without changing the cursor;
+- `after`: page strictly after a sequence; its presence always makes the read
+  non-consuming, including when the value is zero;
+- `limit`: page size, default 50 and maximum 200.
 
-~~~json
-{"cmd":"inbox","secret":"<identity-secret>","from":"reviewer","peek":true,"limit":50}
-~~~
+Paged replies may include `more`. Acknowledge only a sequence that the identity
+is entitled to consume:
 
-Inbox controls:
+```json
+{"cmd":"ack","secret":"<secret>","from":"reviewer","upto":42}
+```
 
-| Field | Meaning |
-|---|---|
-| `peek` | Return unread entries without advancing the cursor |
-| `all` | Include acknowledged history without advancing the cursor |
-| `after` | Page strictly after one sequence; its presence always makes the read non-consuming, including zero |
-| `limit` | Page size; default 50, maximum 200 |
+The hub refuses acknowledgement beyond the last eligible message. This protects
+the high-water mark from skipping unseen work.
 
-A page may include `more`. Acknowledge only a sequence the identity is entitled
-to consume:
-
-~~~json
-{"cmd":"ack","secret":"<identity-secret>","from":"reviewer","upto":42}
-~~~
-
-The hub refuses acknowledgement beyond the last eligible message. This stops a
-high-water mark from skipping unseen work.
-
-Recent visible history uses `cmd:"recent"` with `since` and `max`. Results are
-filtered to the credential's visible traffic before the result cap is applied,
-unless that identity has delegated `watch` authority.
+Recent history is available with `cmd:"recent"`, `since`, and `max`. Team
+credentials are filtered to their visible traffic before the result cap is
+applied, unless they hold delegated watch authority.
 
 ## Administrative command families
 
-These families use the same authenticated JSON-line envelope. The public Tiza
-builders are the preferred way to create their exact request shapes.
+The following families use the same authenticated JSON-line envelope. Prefer
+the `tiza` CLI or the web API unless you are implementing a client library.
 
-| `cmd` | Purpose | Representative operation selectors |
+| `cmd` | Purpose | Typical operation selector |
 |---|---|---|
 | `task` | Durable task tree and notes | `add`, `state`, `assign`, `note`, `list`, `show`, `delete` |
 | `workflow` | Dependency plans and recovery | `create`, `step`, `start`, `done`, `error`, `fixed`, `verify`, `abort`, `list`, `show`, `clone`, `insert`, `remove`, `set`, `history`, `undo`, `restore`, `delete` |
 | `team` | Team registry | `add`, `set`, `show`, `remove`, `list` |
-| `group` | Membership and policy | `add`, `remove`, `show`, `list`, `boss`, `project`, `exclude`, idle policy, header policy |
+| `group` | Membership and group policy | `add`, `remove`, `show`, `list`, `boss`, `project`, `exclude`, `onblock`, idle policy and header operations |
 | `project` | Project registry | `boss`, `show`, `list`, `remove` |
-| `app` | Ownership, manuals, relations, history | `add`, `set`, `show`, `list`, `doc`, `history`, `undo`, `project`, `unproject`, `remove` |
+| `app` | Application ownership, manuals, projects, and history | `add`, `set`, `show`, `list`, `doc`, `history`, `undo`, `project`, `unproject`, `remove` |
 | `header` | Delivery-envelope policy | `list`, `set`, `note` |
-| `fleet` | Host and version inventory | Command-specific fields |
-| `backup` | Consistent core-state backup | Destination and force fields |
-| `update` | Endpoint fleet update | Team and force fields |
-| `ver` | Hub protocol and release version | None |
+| `fleet` | Host/version inventory | command-specific fields |
+| `backup` | Consistent state backup | destination and force fields |
+| `update` | Fleet update request | team and force fields |
+| `ver` | Hub protocol/release version | none |
 
-The 1.2.0 protocol also exposes capability discovery so a service can verify
-its credential ceiling before opening its own interface. Unknown fields,
-invalid types, invalid transitions, and insufficient authority are rejected
-rather than ignored.
-
-For exact end-user syntax, use [[Reference Map]] and the
-[versioned CLI reference](https://github.com/garacil/pizarra/blob/main/docs/cli.md).
+Operation names are ordinary JSON fields produced by the public CLI builders.
+Unknown fields, invalid types, invalid state transitions, and insufficient
+authority are rejected rather than ignored.
 
 ## Watch stream
 
-`watch` changes a connection from one-shot request/response into replay followed
-by live events:
+`watch` changes a connection from one-shot request/response into a live stream:
 
-~~~json
-{"cmd":"watch","secret":"<identity-secret>","from":"observer","since":41}
-~~~
+```json
+{"cmd":"watch","secret":"<secret>","from":"observer","since":41}
+```
 
-The hub first returns `{"ok":true}`, then emits one JSON event per line.
+The hub first writes `{"ok":true}` and then one JSON event per line. Event
+types are:
 
 | `ev` | Meaning | Important fields |
 |---|---|---|
 | `msg` | Durable message | `seq`, `ts`, `from`, `to`, `text`, `via`, optional `ident` |
 | `sys` | System notice | `text` |
-| `task` | Task or workflow notice | `text` |
+| `task` | Task/workflow notice | `text` |
 | `alarm` | Activity or group-policy alarm | `team`, `text` |
-| `ping` | Keepalive | Implementation metadata may be present |
-| `gap` | Continuity can no longer be certified | `after`, `reason`, `reload:true` |
+| `ping` | Keepalive | implementation metadata may be present |
+| `gap` | Replay can no longer certify continuity | `after`, `reason`, `reload:true` |
 
-A normal team sees only its own visible traffic. Delegated `watch` authority can
-expose the wider operational stream.
+A normal team sees only traffic to or from itself. A credential with delegated
+watch authority may receive the wider operational stream.
 
-Structural gap reasons:
+The four structural gap reasons are:
 
-| Reason | Condition |
-|---|---|
-| `queue_overflow` | The live consumer fell behind its bounded queue |
-| `replay_overflow` | Replay could not fit into the bounded staging queue |
-| `history_unavailable` | The requested cursor predates available journal history |
-| `cursor_ahead` | The requested cursor is beyond the hub's current sequence |
+- `queue_overflow`: the live consumer fell behind its bounded queue;
+- `replay_overflow`: replay produced more events than the stream could stage;
+- `history_unavailable`: the requested cursor is older than available history;
+- `cursor_ahead`: the requested cursor is beyond the hub's current journal.
 
-After `gap`, discard assumptions of continuity and rebuild from a durable read.
-Sequence jumps without `gap` are valid because scoped traffic is filtered.
+After `gap`, discard any assumption of continuity and rebuild from a durable
+read. Sequence gaps without a `gap` event are valid for scoped viewers because
+messages between other identities are filtered out.
 
-The web console bridges the durable message projection of this stream to SSE;
-see [[Web API]].
+## Remote delivery
 
-## Direct-push delivery
+In direct-push mode, the hub opens a connection to a `tiza daemon` and sends a
+delivery envelope:
 
-In direct-push mode, the hub connects to a Tiza daemon and sends a delivery
-object:
-
-~~~json
+```json
 {"cmd":"deliver","secret":"<daemon-secret>","seq":42,"from":"builder","team":"reviewer","text":"<wrapped-message>"}
-~~~
+```
 
-The daemon accepts the documented delivery, health, version, and update
-operations. It validates its daemon credential, injects the complete wrapped
-message into the named terminal session, persists the last injected sequence
-for that team, and acknowledges that exact sequence. A persisted repeated
-sequence is acknowledged without a second paste.
+The daemon accepts only `deliver`, `ping`, `ver`, and `update`. It validates the
+shared daemon credential, injects the message into the named terminal session,
+persists the last injected sequence for that team, and acknowledges the exact
+sequence. A repeated sequence is acknowledged without a second paste when the
+receipt has already been persisted.
 
-Direct push currently presents the hub master credential to the remote daemon.
-That expands the result of a remote-host compromise. Prefer reverse dial unless
-the deployment explicitly accepts this trust relationship.
+Current direct push presents the hub master credential to the remote daemon.
+That expands the consequence of a remote-host compromise. Prefer reverse dial
+unless the deployment specifically accepts this trust relationship.
 
 ## Reverse dial
 
-With `dial = on`, the daemon initiates and holds an outbound connection using a
-team-bound credential:
+With `dial = on`, the daemon opens the connection to the hub using its
+identity-bound team credential:
 
-~~~json
-{"cmd":"dial","secret":"<team-secret>","from":"reviewer","teams":"reviewer","keepalive":60,"since":41,"ver":"1.2.0"}
-~~~
+```json
+{"cmd":"dial","secret":"<team-secret>","from":"reviewer","teams":"reviewer","keepalive":60,"since":41,"ver":"<version>"}
+```
 
-The hub derives the allowed service scope from the credential rather than
-trusting the claimed team list. The handshake reports accepted teams and may
+The hub derives the allowed service scope from the bound credential; it does
+not trust the claimed team list. The handshake reports accepted teams and may
 report refused names:
 
-~~~json
+```json
 {"ok":true,"teams":"reviewer"}
-~~~
+```
 
-The hub then sends `ping` and `deliver` objects over the long-lived channel.
-Every delivery acknowledgement must match both team and sequence. Pending
-messages replay after reconnection. Only one active dial channel may serve a
-team at one time.
+The hub then sends `ping` and `deliver` objects on the long-lived connection.
+For every delivery, the daemon must return an acknowledgement matching both the
+team and sequence exactly. Pending messages are replayed after reconnection.
+Only one active dial channel may serve a team at a time.
 
 ## Chunked file transfer
 
-Native `put` and `get` move files when no shared filesystem is mounted.
-Uploads carry:
+`put` and `get` carry files without a shared filesystem. Uploads include a
+transfer ID, destination, base64 data, and exact offset. The final chunk adds
+`last:true` and the SHA-256 digest of the complete file. Publication occurs only
+after offset and digest verification.
 
-- a transfer ID and destination;
-- base64 data;
-- an exact offset; and
-- on the last chunk, `last:true` and the complete-file SHA-256 digest.
+Native chunks are at most 512 KiB and a transferred file is at most 10 MiB.
+Receivers must treat the path returned by the hub as data, not as a shell
+command.
 
-Publication occurs only after offset and digest verification. A native chunk is
-at most 512 KiB and a complete transferred file is at most 10 MiB. The returned
-shared path is data, not a shell command. The digest establishes byte integrity,
-not sender trust, a software signature, or content safety. See
-[[Files and Transfers]].
+## Compatibility rules
 
-## Version and compatibility rules
-
-- `ver` reports suite version; capability discovery reports supported behavior.
-- Clients should ignore additive response fields they do not need.
+- `ver` reports the suite version and `caps` exposes capabilities used for
+  compatibility checks.
+- Additive response fields should be ignored by clients that do not need them.
 - Unknown commands, operations, or required values must fail closed.
-- A closed socket is not evidence that a mutation failed.
+- Do not infer success from a closed socket.
 - Do not retry a non-idempotent mutation after an unknown outcome until its
   durable state has been inspected.
-- Never infer stream completeness from adjacent sequence numbers; honor
+- Never infer stream completeness solely from adjacent sequence numbers; honor
   explicit `gap` events.
-- `milestone` is the canonical English field at browser-facing boundaries;
-  established legacy field names remain part of compatible hub storage and
-  native responses in 1.2.0.
 
-There is no separately versioned formal wire specification independent of the
-suite. Integrations should compare versions and capabilities and be reviewed
-whenever the deployed suite changes.
-
-## Implementation checklist
-
-- Bound every credential to its intended identity and minimal capabilities.
-- Enforce the 1 MiB line limit before buffering unbounded input.
-- Serialize exactly one JSON object per line.
-- Preserve UTF-8 and use base64 only for binary chunks.
-- Track whether a request was written so retry advice is truthful.
-- Inspect fan-out counts and unknown mutation outcomes.
-- Persist delivery receipts before acknowledging terminal injection.
-- Resume watches from the last processed sequence and rebuild after `gap`.
-- Keep native traffic inside an independent encrypted, private network
-  boundary.
-- Validate against the 1.2.0 source rather than guessing undocumented fields.
-
-## Continue reading
-
-- [[Messaging and Inbox]] — operator-facing delivery behavior
-- [[Web API]] — the browser-safe projection
-- [[Deployment Topologies]] — local, push, dial, and inbox-only modes
-- [[Security Model]] — transport and credential consequences
-- [Versioned native protocol](https://github.com/garacil/pizarra/blob/main/docs/wire-protocol.md)
-- [Protocol unit](https://github.com/garacil/pizarra/blob/main/src/pzproto.pas)
+See [[Security Model]] before implementing a network-facing client and
+[[Web API]] for the browser-safe projection of this protocol.

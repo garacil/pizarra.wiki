@@ -2,7 +2,7 @@
 
 Use this page to move from an operational question to the right Wiki guide,
 versioned repository document, executable interface, or source module. It maps
-Pizarra 1.2.0 as published; the versioned repository remains authoritative when
+Pizarra 1.1.22 as published; the versioned repository remains authoritative when
 Wiki prose and deployed code differ.
 
 ## Find an answer by goal
@@ -34,13 +34,13 @@ Wiki prose and deployed code differ.
 
 | Program or mode | Primary interface | Responsibility | Local durable state |
 |---|---|---|---|
-| `pizarra` | `pizarra [--config PATH] [--version]` | Hub, authentication, journal, routing, retries, organization, tasks, workflows, watch streams | Hub configuration and store |
+| `pizarra` | `pizarra [--config PATH] [--migrate-only] [--version]` | Hub, authentication, journal, routing, retries, organization, tasks, workflows, watch streams | Hub configuration and store |
 | `tiza` one-shot | `tiza [--config PATH] <command-or-destination> ...` | Messages, inbox, registries, tasks, workflows, files, backup, restore, fleet | Configuration only |
 | `tiza chat` | Interactive commands and live feed | Human terminal supervision | Shell-side command history |
 | `tiza daemon` | Push listener or reverse-dial endpoint | Session watchdog, deduplicated injection, activity, endpoint update | Per-team receipt state |
 | `pzweb` | Browser and `/api/` | Authenticated HTTP adapter, eight browser views, SSE bridge | No copy of hub state; assets load at startup |
 
-All three binaries report release `1.2.0`. Use `tiza ver` to compare the local
+All three binaries report release `1.1.22`. Use `tiza ver` to compare the local
 suite with the hub and `tiza fleet` to inspect endpoint versions.
 
 ## Tiza command map
@@ -105,6 +105,7 @@ Paths are relative to `[store] dir` unless noted.
 
 | Path | Authority and purpose | Backup note |
 |---|---|---|
+| `.pizarra-hub.lock` | Persistent mode-`0600` inode for the exclusive hub/restore lifetime lock | Metadata; deliberately not replaced by restore |
 | `messages.jsonl` | Durable message journal | Included in built-in backup |
 | `state.json` | Next sequence, delivery marks, inbox cursors | Included |
 | `tareas.json` | Authoritative tasks and notes | Included |
@@ -115,11 +116,13 @@ Paths are relative to `[store] dir` unless noted.
 | `apps.sqlite` | Compatibility and migration database | Included through SQLite online backup |
 | `appdocs/*.md` | Legacy manual migration material, if retained | Not included; retain separately if required |
 | `backups/` | Default built-in backup destination | Protect as credential-bearing data |
+| `releases/` | Canonical private endpoint artifacts selected by `VERSION` | Not included; regenerate from the exact commit or protect separately |
+| `/mnt/pizarra-shared` (illustrative external mount) | Shared exchange selected identically by hub and pzweb | Reference only is present in hub config; content requires a separate coordinated snapshot |
 | Tiza daemon `state` path | Last injected sequence per hosted team | Protect separately on each endpoint host |
 
-Do not edit live store files. If SQLite is unavailable, messaging, tasks, and
-workflows continue, but registry mutation is read-only and built-in online
-backup is unavailable.
+Do not edit live store files or remove the persistent lock inode. If SQLite is
+unavailable, corrupt, unupgradeable, or cannot be projected completely, the
+hub refuses to start rather than serving a partial legacy registry.
 
 ## Source map
 
@@ -142,6 +145,7 @@ backup is unavailable.
 | [`pztasks`](https://github.com/garacil/pizarra/blob/main/src/pztasks.pas) | Atomic task persistence, task rules, notes, workflow links |
 | [`pzworkflow`](https://github.com/garacil/pizarra/blob/main/src/pzworkflow.pas) | Dependency graph, transitions, recovery gate, durable notice outbox, reconciliation |
 | [`pzdb`](https://github.com/garacil/pizarra/blob/main/src/pzdb.pas) | Runtime-loaded SQLite registries and history |
+| [`pzlayout`](https://github.com/garacil/pizarra/blob/main/src/pzlayout.pas) | Canonical Unix paths, secure first-run skeleton, durable fsync helpers, and the hub/restore lifetime lock |
 | [`pzchat`](https://github.com/garacil/pizarra/blob/main/src/pzchat.pas) | Interactive console, watch reconnect, input editor, command dispatch |
 | [`pztmux`](https://github.com/garacil/pizarra/blob/main/src/pztmux.pas) | Managed terminal sessions, bracketed-paste delivery, activity capture |
 | [`pzshare`](https://github.com/garacil/pizarra/blob/main/src/pzshare.pas) | Shared-file naming, collision handling, local copy limits |
@@ -166,9 +170,9 @@ workflow visualization.
 | File or target | Purpose |
 |---|---|
 | [`configure`](https://github.com/garacil/pizarra/blob/main/configure) | Validate toolchain and paths; write ignored `config.mk` |
-| [`Makefile`](https://github.com/garacil/pizarra/blob/main/Makefile) | Release/debug/tiny builds, checks, install, test, publish |
+| [`Makefile`](https://github.com/garacil/pizarra/blob/main/Makefile) | Release/debug/tiny builds, checks, install, test, and atomic publication to the absolute `/var/lib/pizarra/releases` default |
 | [`systemd/`](https://github.com/garacil/pizarra/tree/main/systemd) | Example units for separate hub, endpoint, and web accounts |
-| [`ci.yml`](https://github.com/garacil/pizarra/blob/main/.github/workflows/ci.yml) | Public configure, test, and debug build gate |
+| [`ci.yml`](https://github.com/garacil/pizarra/blob/main/.github/workflows/ci.yml) | Node/npm-free configure, release/version and debug builds, plus isolated bootstrap, private-config, group-policy, shared-copy, release-layout, and retirement harnesses |
 | [`CHANGELOG.md`](https://github.com/garacil/pizarra/blob/main/CHANGELOG.md) | Published release history |
 
 `make test` currently builds and checks version entry points. It is not the full
@@ -176,7 +180,7 @@ integration matrix described in [[Testing and Release Validation]].
 
 ## Limits at a glance
 
-| Boundary | Pizarra 1.2.0 value |
+| Boundary | Pizarra 1.1.22 value |
 |---|---:|
 | Native JSON line | 1 MiB |
 | Message file body | 256 KiB |
@@ -195,7 +199,7 @@ integration matrix described in [[Testing and Release Validation]].
 | Endpoint update artifact | 128 MiB |
 
 These are safety boundaries, not benchmark-backed capacity targets. Pizarra
-1.2.0 publishes no fleet, workflow, task, or throughput scale target.
+1.1.22 publishes no fleet, workflow, task, or throughput scale target.
 
 ## Outcome and continuity map
 
@@ -208,11 +212,11 @@ These are safety boundaries, not benchmark-backed capacity targets. Pizarra
 | `applied_stale` | Mutation applied, refreshed projection unavailable; reload |
 | `gap` event | Stream continuity cannot be certified; reload durable state |
 | Sequence jump without `gap` | Normal for a scoped viewer |
-| SQLite unavailable | Messaging/tasks/workflows continue; registries are read-only and online backup is unavailable |
+| SQLite unavailable | Hub startup fails; repair the mandatory authoritative registry before serving work |
 
 ## Version and documentation rule
 
-Reference pages in this Wiki describe Pizarra 1.2.0. When changing or upgrading
+Reference pages in this Wiki describe Pizarra 1.1.22. When changing or upgrading
 a deployment:
 
 1. compare local, hub, and endpoint versions;

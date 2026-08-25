@@ -1,129 +1,157 @@
-# Limitations and Compatibility
+# Limitations
 
-These are implementation boundaries in Pizarra 1.2.0. Some are deliberate
-scope choices; others may evolve. A reliable deployment plans around them
-instead of assuming an unimplemented property.
+These constraints are part of the current implementation. Some are deliberate
+scope choices; others are candidates for future work. Plan deployments around
+them rather than assuming an unimplemented safety or availability property.
 
 ## Availability and scale
 
-- **Single hub.** No built-in leader election, replication, automatic failover,
-  or multi-hub federation.
-- **Operator-managed recovery.** Backup, supervision, capacity, disaster
-  recovery, and rollout remain operator responsibilities.
-- **Bounded watch streams.** A slow consumer may receive an explicit gap and
-  must reload durable state.
-- **Journal compaction.** Startup protects pending and unconsumed messages and
-  keeps a recent window of 5,000 consumed messages. It is not a permanent
-  archive of every acknowledged message.
-- **One dial channel per team.** A second active reverse connection is refused.
-- **No published scale target.** Input and connection limits exist, but there
-  is no benchmark-backed fleet, task, workflow, or throughput claim.
+- **Single hub:** there is no built-in leader election, replication, automatic
+  failover, or multi-hub federation. The hub is the coordination and write
+  availability boundary.
+- **Operator-managed recovery:** backups, service supervision, capacity,
+  disaster recovery, and upgrade rollout remain operator responsibilities.
+- **Bounded live streams:** slow watchers can receive an explicit `gap` and must
+  reload durable state. A watch stream is not an infinite reliable queue.
+- **Startup journal compaction:** the hub protects pending and unconsumed
+  messages and retains a recent window of 5,000 consumed messages when it
+  compacts at startup. It is not a permanent archive of every acknowledged
+  message.
+- **One active reverse channel per team:** a second daemon cannot concurrently
+  serve the same team for high availability.
+- **No published scale target:** resource caps bound individual inputs and web
+  connections, but the project does not currently publish benchmark-backed
+  fleet, task, workflow, or throughput limits.
 
 ## Network and authentication
 
-- **No built-in transport encryption.** Native bus, daemon push, and web HTTP
-  are cleartext.
-- **Symmetric credentials.** No certificate identity, public-key request
-  signatures, hardware identity, or automatic rotation.
-- **Direct-push trust expansion.** A pushed daemon currently holds the master
-  credential; reverse dial is preferred.
-- **One browser identity.** pzweb has one configured Basic-auth user, not
-  multiple browser users or external identity federation.
-- **Password digest.** The web digest is unsalted SHA-256, not a
-  password-hardening function.
-- **IPv4 web admission.** Current listener and source allow rules are IPv4.
-- **Direct HTTP model.** pzweb is not first-class proxy-aware and validates an
-  exact direct <code>http://</code> Origin.
-- **Private-network posture.** The suite is not an Internet-edge service.
+- **No transport encryption:** native bus, daemon push, and web traffic are
+  cleartext. Shared-secret authentication does not hide credentials or content
+  from a network observer.
+- **Symmetric credentials:** there is no certificate identity, public-key
+  request signature, hardware-backed identity, or automatic credential
+  rotation.
+- **Direct-push trust expansion:** a pushed endpoint daemon currently needs the
+  hub master credential. Reverse dial avoids that credential on the remote host
+  and is the preferred remote mode.
+- **One web user:** `pzweb` has one configured Basic-authentication identity. It
+  does not provide multiple browser accounts, per-user browser roles, external
+  identity federation, or session revocation.
+- **Password digest:** the web password is stored as an unsalted SHA-256 digest,
+  not with a password-hardening function. Use a long random password and protect
+  the config.
+- **IPv4 web admission:** the current `pzweb` listener and `allow_from` model are
+  IPv4-only.
+- **Not proxy-aware:** web host/origin validation models direct cleartext HTTP.
+  TLS termination and forwarded headers are not a first-class supported mode.
+- **Private-network posture:** the suite is not hardened or packaged as a
+  public Internet edge service.
 
 ## Execution isolation
 
-- **tmux is required.** Other multiplexers and native process runners are not
+- **`tmux` is required:** managed terminal delivery targets named `tmux`
+  sessions; other terminal multiplexers and native process runners are not
   implemented.
-- **OS accounts are the isolation boundary.** Teams sharing one account may
-  reach each other's files, processes, and terminal server.
-- **Launch is trusted shell code.** Registry validation cannot make an unsafe
-  command safe.
-- **Worker behavior is outside the guarantee.** The hub cannot prove that a
-  receiver followed an instruction or that submitted evidence is true.
-- **No content trust classifier.** Authenticated messages and files can still
-  contain unsafe or misleading instructions.
+- **Operating-system accounts are the isolation boundary:** teams sharing an
+  account can potentially reach each other's files, processes, and terminal
+  server. pizarra does not create containers or sandboxes.
+- **Launch commands are trusted code:** an authorized `launch` value is passed
+  to a shell. Registry validation does not make it safe.
+- **Agent behavior is outside the guarantee:** delivery headers and workflow
+  notices are instructions. The hub cannot prove that a receiver obeyed them or
+  that submitted test evidence is true.
+- **No content trust classifier:** messages and shared files can contain hostile
+  or misleading instructions. Authentication identifies the pizarra sender; it
+  does not establish that content is safe to execute.
 
 ## Workflow semantics
 
-- **Draft-only structural editing.** A running graph is changed through its
-  lifecycle, cloned, or aborted and recreated.
-- **Topological phase barrier.** A next-level step waits for all lower-level
-  siblings, favoring comprehensible phases over maximum possible concurrency.
-- **Human truth remains human.** Strict mode requires evidence text but does
-  not execute the claimed test.
-- **One recovery gate at a time.** Additional reports are logged while the
-  current error is resolved.
-- **Newest 30 snapshots.** Older workflow undo points are discarded.
-- **Stable IDs and no rename.** Cross-plan durable references depend on names
-  and stable step IDs.
-- **Eventually reconciled projections.** Workflow truth may temporarily be
-  newer than a linked task or notice after partial storage failure.
+- **No dynamic replan while running:** graph structure is editable only in
+  draft. Clone, abort/recreate, or use the explicit error protocol to change an
+  active plan.
+- **Phase barrier:** activation waits for all lower topological levels, not only
+  direct predecessors. This favors comprehensible phases over maximum graph
+  concurrency.
+- **Human truth remains human:** strict mode requires non-empty completion
+  evidence but does not execute or validate the claimed test.
+- **One error gate per halted plan:** additional reports are logged while the
+  current error is resolved; they do not create concurrent recovery tracks.
+- **Finite snapshot retention:** only the newest 30 snapshots per workflow are
+  retained.
+- **Stable IDs, no rename:** workflows use names in cross-plan dependencies, so
+  rename is intentionally absent.
+- **Task projection is eventually reconciled:** after a partial storage failure,
+  workflow truth may temporarily be newer than its linked task or notification.
 
 ## Files and storage
 
-- **10 MiB transfer cap.** The exchange is for coordination artifacts, not
-  large data.
-- **Flat public namespace.** Root plus one team level only.
-- **Integrity, not provenance.** SHA-256 does not sign or classify content.
-- **SQLite is operationally important.** Without it, messaging/tasks/workflows
-  continue, but registries are read-only and online full backup is unavailable.
-- **Backups contain secrets.** Confidentiality depends on external controls.
-- **Auxiliary history is excluded.** Built-in backup omits
-  <code>wfhistory/</code> and legacy <code>appdocs/</code>.
-- **Strongest assumptions are GNU/Linux.** Secure browser file operations rely
-  on Linux descriptor facilities.
+- **Small transfer channel:** native file transfer is capped at 10 MiB per file.
+  It is meant for coordination artifacts, not large datasets or release storage.
+- **Flat shared namespace:** the public file exchange exposes the root and one
+  team directory level, not an arbitrary directory tree API.
+- **Integrity, not provenance:** SHA-256 verifies complete transfer bytes; there
+  is no digital signature or malware/content scan.
+- **SQLite is mandatory for hub startup:** `org.sqlite` is the organization
+  authority. Without a loadable SQLite library and a readable, upgradeable,
+  completely projectable registry, the hub refuses to start. There is no
+  read-only fallback to legacy INI registry sections.
+- **Backup artifacts contain secrets:** confidentiality depends on external
+  filesystem and storage controls.
+- **Auxiliary history is outside the built-in backup:** `tiza backup` and
+  `tiza restore` do not include `wfhistory/` workflow undo snapshots, legacy
+  `appdocs/` files, the canonical `releases/` artifact tree, or content from the
+  external shared/NFS root. The backup contains the hub config's shared-path
+  reference only. Operators that require those records, cannot regenerate
+  releases, or need shared data must protect and restore them separately with a
+  coordinated external snapshot.
+- **Linux-specific secure file handling:** browser shared-file operations rely
+  on Linux descriptor facilities. The suite targets Unix-like systems, with its
+  strongest tested operational assumptions on GNU/Linux.
 
 ## Web console
 
-- Static assets preload at startup; frontend changes require restart.
-- Activity retains at most 300 messages in one tab.
-- The SSE feed projects durable messages, not every native system/task event.
-- No offline browser replica exists.
-- The API exposes validated routes, not arbitrary native command pass-through.
-- A different scheme or authority breaks mutations until the exact Host/Origin
-  contract matches.
+- **Static assets are preloaded:** a frontend change requires a `pzweb` restart.
+- **Recent-tab cap:** Activity retains at most 300 messages in one browser tab.
+  History must be used for durable pagination.
+- **Projected feed:** the web Activity stream includes durable messages, not all
+  native `sys` and `task` watch events.
+- **No offline browser mode:** the browser is an operational client of the live
+  hub, not a cached replica.
+- **No arbitrary API pass-through:** the HTTP API exposes validated route
+  families and intentionally does not accept raw native protocol commands.
+- **Exact-origin deployment:** a web endpoint accessed through a differently
+  named or differently schemed authority will reject mutations until the direct
+  `host`/`origin` contract matches.
 
-## Builds and updates
+## Builds, platforms, and updates
 
-- Source builds require Free Pascal and the expected platform C toolchain.
-- Fully static linking is not supported.
-- Release naming explicitly supports x86_64, aarch64, and the i386 family;
-  unsupported architectures fail until mapped and validated.
-- Fleet update replaces Tiza endpoint daemons only.
-- Update artifacts are hash-verified but not independently signed.
-- A source fallback needs a compiler on the endpoint.
+- **Free Pascal toolchain:** source builds require Free Pascal and the platform
+  C toolchain expected by the Makefile.
+- **No fully static build:** threaded binaries use the system C runtime and
+  dynamically load SQLite.
+- **Limited published architectures:** the Makefile selects `x86_64`,
+  `aarch64`, or an `i386` fallback for release naming. Other targets require
+  validation and packaging work.
+- **Endpoint-only fleet update:** the built-in channel updates `tiza` daemons.
+  The hub, web server, frontend assets, configuration, and service units are
+  upgraded through operator-controlled installation.
+- **Locally trusted release root:** updates are hash-verified but not signed with
+  an independent release key. Control of the hub or release directory is part
+  of the update trust boundary.
+- **Source fallback needs a compiler:** an endpoint without a matching binary
+  artifact can use the source archive only when the configured build toolchain
+  is present.
 
 ## Testing and compatibility
 
-- Public <code>make test</code> is a build and version smoke gate, not the full
-  documented integration matrix.
-- There is no wire-spec version independent of the suite release.
-- Clients should use version/capability queries, tolerate additive fields, and
-  fail closed on unknown required behavior.
-- Durability depends on the hub host filesystem and correct backup operation.
+- **Minimal automated public test target:** `make test` currently builds and
+  checks version entry points. It is not the full integration matrix described
+  in [[Testing and Release Validation]].
+- **No formal wire specification version independent of the suite:** clients
+  should use `ver`/capabilities, fail closed on unknown required behavior, and
+  tolerate additive response fields.
+- **No external consistency service:** delivery, task, and workflow durability
+  depend on the hub host's filesystem and correct operational backup policy.
 
-## Mitigation map
-
-| Boundary | Operational response |
-|---|---|
-| Single hub | Strong supervision, verified backups, isolated restore drills |
-| Cleartext network | Loopback or private encrypted overlay, exact firewalls |
-| Symmetric credentials | Unique values, least delegation, planned rotation |
-| Direct push master | Prefer reverse dial |
-| Shared OS account | Separate accounts and terminal servers by trust domain |
-| Human evidence | Independent review and console approval gates |
-| Bounded streams | Reload durable state after explicit gap |
-| Snapshot retention | Export or back up required history separately |
-| Small file channel | Use external artifact storage for large data |
-| Minimal automated public test | Run isolated integration matrix before release |
-
-These limits are not hidden defects in the documentation; they are the design
-surface an operator must accept or mitigate. Read [[Security Model]],
-[[Operations Runbook]], and the canonical
-[limitations page](https://github.com/garacil/pizarra/blob/main/docs/limitations.md).
+See [[Concepts and Architecture]] for the implemented boundaries and
+[[Operations Runbook]] for mitigations.

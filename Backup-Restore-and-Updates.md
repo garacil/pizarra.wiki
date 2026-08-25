@@ -18,8 +18,11 @@ A selected destination inside a Git worktree is rejected unless
 The hub:
 
 - uses the SQLite online-backup API for all three databases;
-- copies journal, cursors, tasks, workflows, configuration, and retained
-  top-level JSON state;
+- holds one ordered snapshot barrier across configuration, workflows, tasks,
+  messages, and SQLite so every included piece represents one point in time;
+- copies <code>pizarra.conf</code> and, when present, exactly
+  <code>messages.jsonl</code>, <code>state.json</code>,
+  <code>tareas.json</code>, and <code>workflows.json</code>;
 - records sizes and SHA-256 values in <code>MANIFEST</code>;
 - assembles in a temporary directory;
 - publishes only by final rename; and
@@ -37,21 +40,29 @@ Hub configuration and live credentials are included by design.
 - verify after creation; and
 - rehearse restore on an isolated host.
 
-Verification checks manifest hashes, the presence of a readable master
-credential, and SQLite file headers. It is not a complete SQLite integrity
-check; isolated restore is stronger.
+Verification is local and non-mutating. It checks every manifest size and hash,
+parses the saved configuration with the hub's real loader, runs SQLite
+integrity and foreign-key checks on all three databases, requires the
+`sqlite-v1` authority marker, and rejects missing, duplicated, or unlisted
+payload—including an undeclared SQLite WAL/shared-memory file. An isolated
+restore remains the strongest end-to-end exercise.
 
 ## Important exclusions
 
 Built-in backup and restore do **not** include:
 
-- <code>wfhistory/</code> workflow undo snapshots; or
-- legacy <code>appdocs/</code> migration files.
+- <code>wfhistory/</code> workflow undo snapshots;
+- legacy <code>appdocs/</code> migration files; or
+- <code>/var/lib/pizarra/releases/</code> endpoint artifacts; or
+- any content below the configured external shared/NFS root.
 
 Current application manuals are stored in the SQLite registry after migration,
-but old migration inputs may still matter. If those directories are required,
-copy them separately while the hub is stopped or through a consistent
-filesystem snapshot. Protect and verify them under the same security policy.
+but old migration inputs may still matter. Release artifacts can normally be
+regenerated from their exact committed source. `pizarra.conf` is included, so
+the shared-path reference is present, but the NFS bytes are not. If an excluded
+directory must be retained, capture it separately while writers are quiescent
+or through a coordinated filesystem/NFS snapshot. Protect and verify it under
+the same security policy.
 
 ## Dry-run restore
 
@@ -80,7 +91,8 @@ PIZARRA_CONF=/etc/pizarra/pizarra.conf \
 
 The command:
 
-- refuses while the target hub answers;
+- acquires the same persistent `.pizarra-hub.lock` lifetime lock as the hub and
+  also refuses while the target hub answers;
 - verifies the backup before mutation;
 - requires explicit confirmation;
 - moves current state into a timestamped
@@ -89,8 +101,24 @@ The command:
 - stops before replacement when saved and current credentials differ or cannot
   be compared.
 
+The lock closes the startup race before the listener exists. Its file must
+already be a safe mode-`0600` regular file; run the new hub once with
+`--migrate-only` before restore if old state has no lock metadata. The lock file
+is persistent metadata, not a stale PID file, so do not delete it during
+cleanup. Restore also snapshots root names before moving them and proves no
+residual file remains before installing the allow-listed payload.
+
+When a privileged recovery restores a store owned by a dedicated hub account,
+replacement files retain the existing store/config owners rather than becoming
+unreadable root-owned mode-`0600` files.
+
 <code>--force</code> is separate acceptance of a fleet-wide credential
 rollback consequence, not a generic convenience switch.
+
+Restore can replace `pizarra.conf` and therefore its `[shared] dir` reference;
+it never changes shared/NFS content. After restore, verify that this reference
+and pzweb `[web] shared` remain exactly equal and select the intended mount.
+Recover shared data only from its separately coordinated snapshot.
 
 After restore:
 
@@ -116,9 +144,18 @@ make test
 make publish
 ~~~
 
-<code>make publish</code> stages artifacts before moving them into the release
-directory and writes <code>VERSION</code> last. The hub offers an update only
-when the published version exactly matches its running version.
+Run <code>make publish</code> as the account that owns the release root.
+<code>RELEASEDIR</code> defaults to
+<code>/var/lib/pizarra/releases</code>; overrides must be absolute. Configure
+<code>[server] releases</code> to that exact path. The loader consumes it
+literally, so a relative value is unsafe because it depends on the hub's working
+directory. Keep the root real, private at mode <code>0700</code>, and outside the
+source repository.
+
+Publication stages <code>tiza-&lt;os&gt;-&lt;cpu&gt;</code> and
+<code>src.tar.gz</code> under temporary names, renames them atomically, and
+writes <code>VERSION</code> last. The hub reads those exact names and offers an
+update only when the published version exactly matches its running version.
 
 Configure the hub's release root, inspect the fleet, and roll out one host:
 

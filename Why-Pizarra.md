@@ -106,7 +106,7 @@ See [[Cooperation Patterns]] for concrete designs.
 
 ## A deliberate operational boundary
 
-Pizarra 1.2.0 is a single-hub private-network system. It does not provide
+Pizarra 1.1.22 is a single-hub private-network system. It does not provide
 built-in TLS, Internet-edge hardening, automatic failover, containers, or a
 proof that a worker obeyed an instruction. Those are deployment and execution
 boundaries, documented rather than hidden.

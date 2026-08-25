@@ -1,83 +1,76 @@
-# Concepts and Architecture
+# Architecture
 
-Pizarra 1.2.0 is a single-hub coordination system. The hub owns durable truth;
-clients submit commands and consume projections of that truth. Endpoints may
-run on the control host or on remote hosts.
-
-## Core concepts
-
-| Term | Meaning |
-|---|---|
-| Hub | The <code>pizarra</code> process: authentication, durable state, routing, retries, registries, tasks, workflows, and events |
-| Team | A stable credential-bound worker identity with a speciality, optional hierarchy, delivery target, and delegated capabilities |
-| Console | The human control identity, normally bound to the master credential |
-| Endpoint | The terminal destination that receives a team's contextual messages |
-| Daemon | <code>tiza daemon</code>, which supervises remote sessions and performs deduplicated delivery |
-| Group | A named working unit with membership, administrator, and workflow scope |
-| Project | A named administrative context with one administrator; teams and groups carry project labels, while applications have explicit project relations and roles |
-| Application | An owned system record with project roles, manual, relations, and history |
-| Task | An actionable card with owner, state, notes, hierarchy, and history |
-| Workflow | A durable dependency graph whose active team-owned steps project to linked tasks; console-owned gates receive notices without tasks |
-| Inbox | Cursor-based durable messages visible to one bound identity |
-| Delivery | Local paste, remote push, reverse-dial send, or inbox-only acknowledgement |
+pizarra is a single-hub coordination system. The hub owns durable truth;
+clients and consoles submit commands and consume projections of that truth.
+Delivery endpoints may run beside the hub or on remote hosts.
 
 ## Components
 
 | Component | Responsibilities | Durable local state |
 |---|---|---|
-| <code>pizarra</code> | Authentication, routing, journal, retry, task and workflow engines, organization registries, delivery headers, watch streams | Journal, cursors, task/workflow JSON, workflow snapshots, SQLite registries and history |
-| <code>tiza</code> CLI | Messages, inbox, tasks, workflows, registries, files, backup, restore, and fleet operations | Configuration only |
-| <code>tiza chat</code> | Human terminal console, global feed, command dispatch, local history | Shell-side history |
-| <code>tiza daemon</code> | Remote delivery, watchdog, deduplication, reverse dial, activity, endpoint update | Per-team last-injected sequence |
-| <code>pzweb</code> | Static browser application, authenticated API, strict hub projection, SSE bridge | No copy of hub state |
+| `pizarra` | Authentication, routing, journaling, retry, task/workflow engines, organization registries, delivery headers, live watch streams | Message journal, cursors, task and workflow JSON, workflow snapshots, SQLite registries and history |
+| `tiza` CLI | Messages, inbox, tasks, workflows, registries, files, backup, fleet operations | None beyond configuration |
+| `tiza chat` | Human terminal console, global feed, command dispatcher, local command history | Shell-side history file |
+| `tiza daemon` | Remote delivery, terminal-session watchdog, deduplication, reverse-dial connection, activity reporting, self-update | Per-team last-injected sequence state |
+| `pzweb` | Static browser application, authenticated JSON API, strict hub response projection, SSE bridge | No copy of hub state; assets are loaded at startup |
+
+`pzweb` is an authenticated adapter, not another registry reader. Every
+organization card and mutation shown in the browser comes from a native bus
+request to `pizarra`; the web process never opens `org.sqlite`, registry INI
+sections, or the hub's JSON stores.
 
 ## Topology
 
-~~~mermaid
+```mermaid
 flowchart TB
     subgraph Control[Control host]
         P[pizarra]
-        C[tiza chat and CLI]
+        C[tiza chat / CLI]
         W[pzweb]
-        S[(Private store)]
-        LT[Local tmux sessions]
+        D[(store directory)]
+        LT[local terminal sessions]
         C --> P
         W --> P
-        P --> S
+        P --> D
         P --> LT
     end
 
     subgraph Remote[Remote team host]
-        D[tiza daemon]
-        RT[Remote tmux sessions]
-        D --> RT
+        T[tiza daemon]
+        RT[terminal sessions]
+        T --> RT
     end
 
-    P -->|direct push, configurable port| D
-    D -->|preferred reverse dial| P
-~~~
+    P -->|push :7011| T
+    T -->|optional reverse dial :7010| P
+```
 
-Default ports are 7010 for the hub, 7011 for a pushed daemon, and 7080 for
-pzweb. Every port is configurable.
+The standard ports are `7010` for the hub, `7011` for a host daemon, and
+`7080` for the web console. All are configurable.
 
-## Four delivery modes
+## Delivery modes
 
-1. **Local session** — the hub owns a named local <code>tmux</code> target,
-   recreates it when missing, and injects the contextual message.
-2. **Reverse dial** — a remote daemon maintains an authenticated outbound
-   connection to the hub. This is the preferred remote mode and works behind
-   NAT or changing addresses.
-3. **Direct push** — the hub connects to a daemon listener. The daemon currently
-   needs the hub master credential, so this expands the trust boundary.
-4. **Inbox only** — a team has no terminal target. Messages remain available
-   through its cursor-based inbox.
+A team resolves to exactly one delivery mode:
 
-Removing a session from configuration never kills an existing terminal session
-merely because it is no longer declared.
+1. **Local session**: `tmux_session` is set and `host`/`dial` are absent. The
+   hub starts the session if needed and injects the wrapped message locally.
+2. **Remote push**: `host = address[:port]` is set. The hub sends a `deliver`
+   request to a `tiza daemon` on that host.
+3. **Reverse dial**: `dial = on` is set with no push host. The remote daemon
+   opens and maintains an authenticated connection to the hub; useful behind
+   NAT or with a changing address.
+4. **Inbox only**: there is no host and the normalized session is empty
+   (`tmux_session = -`). Messages are journaled and marked delivered for retry
+   purposes; the member reads them with `tiza inbox`.
 
-## Durable message lifecycle
+Terminal delivery uses a named buffer, bracketed paste, and one explicit Enter.
+This preserves multiline messages as one input. A watchdog ensures declared
+sessions exist, but it never kills sessions merely because configuration
+changes.
 
-~~~mermaid
+## Message lifecycle
+
+```mermaid
 sequenceDiagram
     participant S as Sender
     participant H as pizarra
@@ -85,116 +78,160 @@ sequenceDiagram
     participant E as Endpoint
 
     S->>H: authenticated send
-    H->>J: append, flush, assign sequence
+    H->>J: append + fsync, assign seq
     J-->>H: durable
-    H->>E: local, push, or dial delivery
+    H->>E: local injection, push, or dial delivery
     alt endpoint acknowledges
-        E-->>H: acknowledge sequence
+        E-->>H: ack seq
         H->>J: advance delivered high-water mark
         H-->>S: sent
     else endpoint unavailable
         H-->>S: queued
-        H->>E: retry oldest pending delivery
+        loop watchdog
+            H->>E: retry oldest pending delivery
+        end
     end
-~~~
+```
 
-The endpoint persists the last injected sequence. If an acknowledgement is
-lost, it can acknowledge a retry without pasting the same work twice.
-Broadcasts expand into one durable message per destination and can report a
-partial fan-out.
+The endpoint daemon persists the last injected sequence for each team. If its
+acknowledgement is lost, a retry is accepted without a second terminal paste.
+This gives durable at-least-once transport with deduplicated terminal delivery.
 
-## Contextual delivery envelopes
+When the daemon manages a tmux session, it tags that session with its team and,
+when the reviewed launch command declares `TIZA_CONF=...`, with the protected
+identity-file path. A bare `tiza` inside the session can therefore recover the
+right identity without inferring it from the session name or silently using the
+host's default console file.
 
-The hub, not the sender, builds the final delivery. Depending on the configured
-header it can include:
+Broadcasts are expanded into one durable message per destination. A partial
+fan-out is reported rather than represented as an all-or-nothing operation.
 
-- sequence, source, destination, timestamp, and verified identity;
-- project context and standing rules;
-- team speciality, style, hierarchy, and administrators;
-- actionable tasks and active workflow responsibility;
+## Delivery envelopes
+
+The hub, not the sender, constructs the final text delivered to a team. A
+compact envelope can include:
+
+- sequence, source, destination, timestamp, and verified/claimed identity;
+- current project and standing rules;
+- team style and organizational role;
+- group and project administrators;
+- actionable tasks and active workflow responsibilities;
 - application ownership;
-- shared-file locations and reply commands; and
-- an embedded quick guide on first delivery.
+- shared-file locations and reply commands;
+- the embedded quick guide on the first delivery.
 
-Presentation is configurable. Authentication and durable message content are
-not.
+Header sections are configurable, but authorization and durable message content
+are independent of presentation.
 
 ## Identity and authority
 
-Every native request carries a secret, a command, and normally a claimed sender.
-The credential determines what that claim is allowed to mean.
+Every native request carries `secret`, `cmd`, and normally `from`.
 
-- The master credential is unrestricted unless
-  <code>master_console_only = on</code>.
-- A team credential can identify only as its bound team.
-- Team credentials must be unique and distinct from the master.
-- Delegation is divided into the explicit families
-  <code>team</code>, <code>group</code>, <code>project</code>,
-  <code>app</code>, <code>task</code>, <code>workflow</code>,
-  <code>watch</code>, <code>backup</code>, <code>update</code>, and
-  <code>header</code>.
-- Delegated actions remain attributed to the real team identity.
+- The master secret is unrestricted unless `master_console_only = on`; with
+  that setting it may identify only as `console`.
+- A team secret is bound to one team name. It cannot claim another team or the
+  console identity.
+- Team secrets must be unique and must not equal the master secret; incoherent
+  credential configuration prevents hub startup.
+- Administrative power is divided into explicit families: `team`, `group`,
+  `project`, `app`, `task`, `workflow`, `watch`, `backup`, `update`, and
+  `header`.
+- Delegation never changes the actor recorded in history. A delegated team acts
+  with its own identity.
 
-## Durable state
+The web console uses a bound team credential and requires all administrative
+families. It proves both the credential binding and capability set before it
+starts listening.
 
-| Path | Purpose |
+## Canonical layout and durable state
+
+Installed bootstrap configuration lives in `/etc/pizarra`, mutable hub state in
+`/var/lib/pizarra`, logs in `/var/log/pizarra`, and installed web assets in
+`/usr/local/share/pizarra/web/apps`. The only implicit configuration files are
+`/etc/pizarra/pizarra.conf`, `/etc/pizarra/tiza.conf`, and
+`/etc/pizarra/pzweb.conf`; runtime discovery does not search a checkout, home
+directory, or current directory.
+
+The optional shared exchange is deliberately outside this state tree and may
+be an NFS mount. Hub `[shared] dir` and pzweb `[web] shared` must identify the
+same absolute mount. It is coordination data, not SQLite authority or local hub
+state. Those operations preserve its configuration reference, but the external
+tree itself is outside built-in migration, backup, restore, and repository
+retirement.
+
+`pizarra.conf` holds static/bootstrap settings such as the listener, master
+credential, store/log paths, prompts, and delivery-header presentation. All
+paths below are relative to its `[store] dir`, canonically
+`/var/lib/pizarra`.
+
+| Path | Role |
 |---|---|
-| <code>messages.jsonl</code> | Append-only live journal |
-| <code>state.json</code> | Next sequence, delivery marks, inbox cursors |
-| <code>tareas.json</code> | Authoritative task cards and notes |
-| <code>workflows.json</code> | Workflow truth and durable notification outbox |
-| <code>wfhistory/</code> | Newest 30 pre-change snapshots per workflow |
-| <code>org.sqlite</code> | Organization, applications, relations, audit history |
-| <code>work.sqlite</code> | Task registry projection and history |
-| <code>apps.sqlite</code> | Compatibility and migration database |
+| `.pizarra-hub.lock` | Persistent mode-`0600` inode whose exclusive lifetime lock prevents two hubs, or a hub and restore, from opening the same store |
+| `messages.jsonl` | Append-only live message journal |
+| `state.json` | Next sequence, delivery high-water marks, inbox cursors |
+| `tareas.json` | Authoritative task cards and notes |
+| `workflows.json` | Authoritative workflows and their durable notification outbox |
+| `wfhistory/*.json` | Automatic pre-change workflow snapshots; newest 30 per workflow |
+| `appdocs/*.md` | Legacy application-manual migration input, if retained |
+| `org.sqlite` | Authoritative teams, groups, memberships, policies, projects, applications, manuals, app/project relations, and audit history |
+| `work.sqlite` | Task projection and history |
+| `apps.sqlite` | Legacy compatibility/migration database retained for rollback; not current app authority |
+| `backups/` | Default destination for built-in backup sets |
+| `releases/` | Canonical private endpoint-artifact root; operational release state, not registry authority and not part of the built-in backup |
 
-The INI configuration is the declarative startup source for organizational
-records. Authorized runtime changes persist back to that configuration and are
-mirrored into SQLite history.
+The lock file is metadata, not a PID file or a stale-lock marker. Its pathname
+remains present while the unlocked/locked state belongs to an open descriptor;
+do not delete or replace it during cleanup. `CLOEXEC` prevents managed tmux
+children from accidentally keeping the hub's lock after the hub exits.
 
-If SQLite cannot load, messaging, tasks, and workflows continue, while mutable
-registries become read-only and online full backup is unavailable.
+`org.sqlite` is the only live organization authority. Registry mutations commit
+to it before a new in-memory projection is published; `pizarra.conf` is not
+rewritten with teams, groups, projects, or applications. If SQLite is missing,
+cannot be opened, cannot be upgraded, or cannot be loaded completely, the hub
+refuses startup instead of resurrecting a partial INI view.
 
-## Tasks and workflows
+Legacy registry sections are accepted only during the guarded first cutover.
+The hub reconciles and verifies them, preserves an owner-only INI backup,
+removes those sections atomically, and writes the SQLite authority marker last.
+Thereafter an INI registry is neither read as authority nor maintained as a
+mirror.
 
-Each actionable team-owned workflow step projects to a task. A console-owned
-human gate receives a notice without a linked task. The workflow owns dependency
-truth; the task is a team's day-to-day work surface. Closing a linked active
-task passes through the same workflow gate as completing the step directly.
+## Task and workflow relationship
 
-Workflow truth and pending notices persist together. Reconciliation can repair
-a missing task projection or retry an undelivered notice after restart.
+Each workflow step projects to a task. The workflow card is authoritative for
+the dependency graph; the task is the team's actionable work surface. Closing a
+linked active task goes through the same workflow gate as `tiza wf done`.
 
-## Live state without invented continuity
+Workflow transitions persist state and outbound notices together. The hub then
+drains that outbox into the durable message journal and removes an entry only
+after the append succeeds. Startup and watchdog reconciliation repair incomplete
+projections and resume pending notices.
 
-Native watchers receive replay followed by live JSON-line events. A scoped
-identity may legitimately observe jumps in global sequence numbers. An explicit
-<code>gap</code> means continuity could not be guaranteed and the consumer must
-reload durable state.
+## Live streams
 
-pzweb projects the durable message feed into Server-Sent Events. It does not
-become another database.
+The native `watch` command is a persistent JSON-line stream. On connection, the
+hub replays visible history after the requested cursor and then switches to live
+events. It emits `gap` when queue overflow, replay limits, unavailable history,
+or a cursor ahead of known history prevents a complete view.
 
-## Failure boundaries
+`pzweb` projects this stream to SSE. Sequence-number jumps are normal for a
+scoped credential; only an explicit `gap` means the view is incomplete.
 
-- Network handlers run independently; one slow remote push does not hold local
-  delivery.
-- Configuration mutations use snapshots and serialized swaps.
-- Message, task, workflow, delivery, activity, and database state use separate
-  locks with controlled interaction.
-- One-shot clients retry only a connection failure that occurred before a
-  request was written.
-- Once a mutation was written, a lost reply is an unknown outcome: read current
-  state before attempting it again.
-- Bounded shutdown stops listeners and waits for active handlers.
+## Concurrency and failure boundaries
 
-## Trust boundary
+- The hub and host daemon accept TCP connections on detached worker threads.
+- Configuration mutations use copy-on-read snapshots and serialized swaps.
+- Message, task, workflow, delivery, activity, and database state have separate
+  locks with fixed ordering where they interact.
+- One slow remote push is not allowed to hold the local-delivery lock.
+- One-shot clients retry only connection failures that occurred before a
+  request was written. Once written, a lost reply produces an unknown outcome.
+- SIGINT and SIGTERM stop listeners, finish watchdogs, and wait for active
+  handlers within a bounded shutdown window.
 
-The native protocol and pzweb authenticate but do not encrypt. Operating-system
-accounts isolate terminal sessions; Pizarra does not create a sandbox. The hub
-is the coordination and write-availability boundary—there is no built-in
-replication or automatic failover.
+## Trust boundaries
 
-Continue with [[Deployment Topologies]], [[Security Model]], and
-[[Limitations and Compatibility]]. The exhaustive versioned architecture is
-[docs/architecture.md](https://github.com/garacil/pizarra/blob/main/docs/architecture.md).
+The bus protocol authenticates but does not encrypt. The web server uses
+cleartext HTTP. Network confidentiality and stronger perimeter controls must be
+provided by the deployment. See [[Security Model]] and
+[[Limitations and Compatibility]].

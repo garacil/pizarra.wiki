@@ -1,8 +1,13 @@
 # Gallery
 
-These screenshots show Pizarra 1.2.0 operating with a synthetic Atlas team and
-public demonstration data. They contain no production state or credentials.
-Click any image for the full-resolution file.
+This gallery combines captures of the real Pizarra 1.1.22 programs with the
+shipped 1.1.22 browser application rendered against a synthetic Atlas fixture.
+It contains no production state or credentials. Click any image for the
+full-resolution file.
+
+The focused organization views and workflow animation are reproducible with
+`scripts/capture-web-showcase.sh`; Chromium renders the shipped HTML, CSS, and
+JavaScript directly against the synthetic fixture.
 
 ## Live activity
 
@@ -47,6 +52,12 @@ actions, evidence, history, and recovery controls.
 
 [![Workflows](https://raw.githubusercontent.com/garacil/pizarra/main/screenshots/web-workflows.png)](https://github.com/garacil/pizarra/blob/main/screenshots/web-workflows.png)
 
+The animated pass below moves through a larger graph so its levels, branches,
+ownership, current blocker, and critical dependency path can be inspected
+without compressing the complete plan into one frame.
+
+[![Animated scrolling workflow map](https://raw.githubusercontent.com/garacil/pizarra/main/screenshots/web-workflow-scroll.gif)](https://github.com/garacil/pizarra/blob/main/screenshots/web-workflow-scroll.gif)
+
 ## Task board
 
 The board brings standalone and workflow-linked work into one filtered,
@@ -60,6 +71,12 @@ Teams, groups, projects, applications, ownership, relations, manuals, and
 history form the durable model around the work.
 
 [![Structure](https://raw.githubusercontent.com/garacil/pizarra/main/screenshots/web-structure.png)](https://github.com/garacil/pizarra/blob/main/screenshots/web-structure.png)
+
+The same model can be inspected registry by registry:
+
+| Teams | Groups | Applications |
+|---|---|---|
+| [![Teams](https://raw.githubusercontent.com/garacil/pizarra/main/screenshots/web-structure-teams.png)](https://github.com/garacil/pizarra/blob/main/screenshots/web-structure-teams.png) | [![Groups](https://raw.githubusercontent.com/garacil/pizarra/main/screenshots/web-structure-groups.png)](https://github.com/garacil/pizarra/blob/main/screenshots/web-structure-groups.png) | [![Applications](https://raw.githubusercontent.com/garacil/pizarra/main/screenshots/web-structure-apps.png)](https://github.com/garacil/pizarra/blob/main/screenshots/web-structure-apps.png) |
 
 ## Terminal-native cooperation
 

@@ -1,6 +1,6 @@
 # Deployment Topologies
 
-Pizarra 1.2.0 uses one authoritative hub. Start with a loopback installation,
+Pizarra 1.1.22 uses one authoritative hub. Start with a loopback installation,
 then add remote hosts only after the identity, account, and network boundaries
 are understood.
 
@@ -31,17 +31,19 @@ Use this first. The hub manages local named sessions under a dedicated account.
 pzweb still needs its own operating-system account and a separate team-bound
 credential if it is enabled.
 
-Hub team:
+Create the hub-side record through the console identity; it is committed to
+`/var/lib/pizarra/org.sqlite`, not duplicated in `pizarra.conf`:
 
-~~~ini
-[team:1]
-name = builder
-speciality = Implements and verifies assigned work
-secret = <unique-builder-secret>
-tmux_session = pizarra-builder
-launch = <interactive-terminal-program>
-workdir = /srv/projects/atlas
+~~~sh
+tiza team add builder "Implements and verifies assigned work" \
+  --session pizarra-builder --launch '<interactive-terminal-program>'
+tiza team set builder workdir /srv/projects/atlas
+tiza team set builder secret --file /run/secrets/pizarra-builder
 ~~~
+
+Install the same owner-only secret in the builder identity file below
+`/etc/pizarra/agents/`. The path under `/run/secrets` is illustrative and must
+name a private file supplied by the operator.
 
 The hub recreates a missing declared session. Removing the declaration does not
 kill an existing session.
@@ -54,14 +56,13 @@ flowchart RL
     D --> R[reviewer tmux]
 ~~~
 
-Hub:
+Create an inbox-only record first, bind its credential, and then select reverse
+dial. This avoids briefly creating a local terminal target during setup:
 
-~~~ini
-[team:2]
-name = reviewer
-speciality = Independent review and verification
-secret = <unique-reviewer-secret>
-dial = on
+~~~sh
+tiza team add reviewer "Independent review and verification" --session -
+tiza team set reviewer secret --file /run/secrets/pizarra-reviewer
+tiza team set reviewer dial on
 ~~~
 
 Remote endpoint:
@@ -75,7 +76,7 @@ self = reviewer
 
 [daemon]
 dial = on
-state = /var/lib/tiza/tiza.state
+state = /var/lib/pizarra/tiza.state
 
 [session:reviewer]
 tmux_session = pizarra-reviewer
@@ -95,14 +96,12 @@ Only one active reverse channel can serve a team at a time.
 
 ## Topology C: direct push
 
-Hub:
+Create the authoritative push target through the hub:
 
-~~~ini
-[team:2]
-name = reviewer
-speciality = Independent review and verification
-secret = <unique-reviewer-secret>
-host = 10.0.0.42:7011
+~~~sh
+tiza team add reviewer "Independent review and verification" \
+  --remote 10.0.0.42:7011
+tiza team set reviewer secret --file /run/secrets/pizarra-reviewer
 ~~~
 
 Remote daemon:
@@ -118,7 +117,7 @@ self = reviewer
 listen = 10.0.0.42
 port = 7011
 secret = <hub-master-secret>
-state = /var/lib/tiza/tiza.state
+state = /var/lib/pizarra/tiza.state
 ~~~
 
 The pushed <code>deliver</code> request currently authenticates with the hub
@@ -130,12 +129,9 @@ Firewall the daemon port to the exact hub address.
 
 ## Topology D: inbox only
 
-~~~ini
-[team:80]
-name = audit-view
-speciality = Reads scoped operational messages
-secret = <unique-audit-secret>
-tmux_session = -
+~~~sh
+tiza team add audit-view "Reads scoped operational messages" --session -
+tiza team set audit-view secret --file /run/secrets/pizarra-audit-view
 ~~~
 
 No terminal session or remote delivery exists. The identity reads its durable
@@ -157,16 +153,22 @@ Example locations:
 ~~~text
 /etc/pizarra/pizarra.conf
 /var/lib/pizarra/
+/var/lib/pizarra/releases/
 /var/log/pizarra/
 
-/etc/tiza/tiza.conf
-/var/lib/tiza/tiza.state
+/etc/pizarra/tiza.conf
+/var/lib/pizarra/tiza.state
 
-/etc/pzweb/pzweb.conf
+/etc/pizarra/pzweb.conf
 /usr/local/share/pizarra/web/apps/
+
+# Optional external/NFS exchange; configure this exact mount in hub and pzweb.
+/mnt/pizarra-shared/
 ~~~
 
-All real configs and state belong outside the source checkout.
+All real configs and state belong outside the source checkout. The optional
+shared mount also remains outside `/var/lib/pizarra`; migration, retirement,
+and built-in backup/restore do not move or copy its content.
 
 ## Start order
 

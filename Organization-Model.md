@@ -1,12 +1,12 @@
 # Organization Model
 
-Pizarra 1.2.0 gives cooperation a durable, addressable structure. Teams are
+Pizarra 1.1.22 gives cooperation a durable, addressable structure. Teams are
 identities, groups define working units, projects provide administrative
 context, and applications record responsibility for concrete systems. These
 records feed authorization, message routing, delivery envelopes, task views,
 workflow membership, and audit history.
 
-> This page applies to Pizarra 1.2.0. The
+> This page applies to Pizarra 1.1.22. The
 > [versioned configuration reference](https://github.com/garacil/pizarra/blob/main/docs/configuration.md)
 > and [CLI reference](https://github.com/garacil/pizarra/blob/main/docs/cli.md)
 > remain authoritative for exact fields and command syntax.
@@ -41,9 +41,10 @@ See [[Concepts and Architecture]] for the complete component and state model.
 
 ## Teams: identity, role, and delivery
 
-Every team has a stable numeric ID in the hub configuration and a required,
-addressable name. The name is used in messages, tasks, workflow ownership,
-group membership, project administration, and application responsibility.
+Every team has a stable numeric ID in the authoritative SQLite registry and a
+required, addressable name. The name is used in messages, tasks, workflow
+ownership, group membership, project administration, and application
+responsibility.
 
 Object names begin with an alphanumeric character and otherwise use only
 letters, digits, dot, underscore, or hyphen. Parent references must identify an
@@ -54,7 +55,7 @@ Important team properties include:
 | Property | Operational meaning |
 |---|---|
 | `speciality` | Short routing description shown to operators and peers |
-| `prompt` or `prompt_file` | Team-specific instruction included in its delivery context; the file form wins |
+| `prompt` | Team-specific instruction included in its delivery context |
 | `parent` | Hierarchical parent; empty means a root team |
 | `project` | Direct project label |
 | `secret` | Unique credential bound to this identity |
@@ -115,8 +116,9 @@ make a team read-only. The separate `slave` property creates that restriction.
 
 Removing a team may be refused when referential-integrity or open-work rules
 would be violated. Successful removal does not kill an existing terminal
-session and does not erase task history. A host address is selected at creation
-or declarative configuration time and is not exposed through `team set`.
+session and does not erase task history. Delivery fields are changed through
+the authenticated `team set` operation; sensitive `secret`, `delegate`, `host`,
+and `dial` changes require the real console identity.
 
 ## Groups: durable working units
 
@@ -153,6 +155,24 @@ tiza group remove release
 The first removes a member. The second deletes the group. Similarly,
 `group exclude` replaces the complete muted set; invoking it with no members
 clears that set.
+
+Change permission-block reporting without editing SQLite directly:
+
+~~~sh
+tiza group onblock release alarm
+tiza group onblock release log
+tiza group onblock release default
+~~~
+
+`default` clears the override and returns to the normal alarm behavior. `log`
+suppresses the loud alarm for that group; it does not disable detection,
+delivery holds, or an explicitly enabled `auto_enter` action.
+
+For a team in several groups, one non-excluded membership in a `log` group is
+enough to select log-only behavior. An `alarm` policy in another group does not
+override it; excluding the team from the log-only group removes that group's
+effect. The real console, a team delegated the `group` family, or the group's
+boss may change the policy; an ordinary member may not.
 
 ## Projects: administrative context
 
@@ -230,22 +250,26 @@ If a mutation was written but its reply was lost, its outcome is unknown. Read
 the relevant card before retrying; otherwise a non-idempotent creation could be
 duplicated. See [[Messaging and Inbox]] for the general failure rule.
 
-## Declarative startup and runtime history
+## Authoritative registry and migration history
 
-The INI file is the declarative startup source for teams, groups, projects, and
-applications. Authorized runtime registry mutations persist back to that file
-and are mirrored into SQLite with history. The first runtime organization write
-preserves a backup of the original INI because machine rewriting does not retain
-comments.
+`/var/lib/pizarra/org.sqlite` is the sole live authority for teams, groups,
+projects, applications, manuals, memberships, policies, and
+application/project relations. Authorized mutations commit there before the
+hub publishes a new in-memory projection. They do not create or rewrite
+registry sections in `pizarra.conf`.
 
-At startup, declarative records are imported or updated. Removing an INI
-section is not a supported shortcut for deleting its database record; use the
-validated runtime operation when removal is intended.
+Legacy `[team:*]`, `[group:*]`, `[project:*]`, and `[app:*]` sections are
+accepted only during the guarded first cutover. The hub reconciles them without
+dropping database-only records, verifies the typed projection, preserves an
+owner-only INI backup, removes the legacy sections atomically, and writes the
+`sqlite-v1` authority marker last. After that marker, the INI is never a second
+registry.
 
-If the SQLite library cannot be loaded, messaging, tasks, and workflows remain
-available, but organization registries become read-only and the built-in online
-backup is unavailable. Keep the configuration and complete store under one
-backup policy. See [[Backup Restore and Updates]].
+If SQLite cannot be loaded, upgraded, or projected completely, the hub refuses
+to start. It does not serve a stale or partial INI organization. Keep the
+bootstrap configuration and complete store under one recovery policy, noting
+that the built-in backup deliberately excludes some state subtrees. See
+[[Backup Restore and Updates]].
 
 ## Design checklist
 
@@ -260,7 +284,7 @@ backup policy. See [[Backup Restore and Updates]].
 - Record application ownership and project roles without treating metadata as
   verified code or a safe executable path.
 - Inspect dependencies and open work before removing any record.
-- Back up the INI and store together after runtime registry changes.
+- Back up the bootstrap INI and store together as one recovery domain.
 
 ## Continue reading
 

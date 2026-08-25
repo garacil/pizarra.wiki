@@ -1,117 +1,149 @@
-# Configuration Reference
+# Configuration reference
 
-Pizarra 1.2.0 uses INI files for the hub, Tiza clients and endpoint daemons,
-and pzweb. Public examples live under
-[`conf/`](https://github.com/garacil/pizarra/tree/main/conf); real files contain
-credentials and operational paths and must remain outside version control.
+Static process settings use INI files; the organization registry does not.
+Public examples live in `examples/`, while the canonical installed configuration
+is under `/etc/pizarra/`. Real files contain credentials and must never be placed
+under the repository.
 
-> This page is an operator-oriented map. The
-> [versioned configuration document](https://github.com/garacil/pizarra/blob/main/docs/configuration.md)
-> and the 1.2.0 source are authoritative for parsing and validation.
+The canonical layout is:
 
-## Safe configuration rules
+| Path | Purpose |
+|---|---|
+| `/etc/pizarra/pizarra.conf` | Hub bootstrap, network, log, store, prompt, and delivery-header settings |
+| `/etc/pizarra/tiza.conf` | Console/CLI identity and optional local host-daemon settings |
+| `/etc/pizarra/pzweb.conf` | Web adapter, hub identity, HTTP perimeter, and asset settings |
+| `/etc/pizarra/agents/*.conf` | Optional identity-specific client files used by managed agent sessions |
+| `/var/lib/pizarra/` | SQLite databases, message/task/workflow state, receipts, backups, and endpoint release artifacts |
+| `/var/lib/pizarra/releases/` | Canonical private release root used by the endpoint update channel |
+| `/var/log/pizarra/` | Hub logs |
+| `/usr/local/share/pizarra/web/apps/` | Installed browser assets loaded by `pzweb` |
 
-1. Use an explicit absolute `--config` path in services and automation.
-2. Give every identity a different, long random credential.
-3. Never reuse the master credential as a team credential.
-4. Keep real configuration owner-readable only and outside the source tree.
-5. Use explicit loopback or private listener addresses, not wildcard defaults.
-6. Treat every `launch` value as executable shell code.
-7. Back up the hub INI and complete store as one recovery domain.
-8. Read [[Security Model]] before allowing any non-loopback connection.
+Teams, groups, projects, applications, application manuals, memberships, and
+application/project relations are authoritative in
+`/var/lib/pizarra/org.sqlite`. They are managed through the authenticated hub
+commands, not by creating one INI file or section per object.
 
-The examples below use placeholders and synthetic paths. They are not ready to
-run until every placeholder has been replaced.
+## Resolution and identity
 
-## File selection and identity
+Each program accepts an explicit path, but its only implicit runtime location is
+`/etc/pizarra`:
 
-Use explicit paths:
-
-~~~sh
+```sh
 pizarra --config /etc/pizarra/pizarra.conf
-tiza --config /etc/tiza/tiza.conf <command>
-tiza daemon --config /etc/tiza/tiza.conf
-pzweb --config /etc/pzweb/pzweb.conf
-~~~
+tiza --config /etc/pizarra/tiza.conf <command>
+tiza daemon --config /etc/pizarra/tiza.conf
+pzweb --config /etc/pizarra/pzweb.conf
+```
 
-Without an explicit path, `pizarra` and `tiza` check their respective
-`PIZARRA_CONF` or `TIZA_CONF` variable, then the user configuration directory,
-`/etc/pizarra`, `./conf`, and the current directory. An explicitly requested
-path—or an explicitly selected environment path—that is missing fails closed;
-the program does not fall back to another identity.
+`PIZARRA_CONF`, `TIZA_CONF`, and `PZWEB_CONF` override the corresponding
+implicit file. For `pizarra` and `pzweb`, resolution order is explicit
+`--config`, environment override, then `/etc/pizarra/<name>`. `tiza` uses the
+same order, with one identity-preserving step before the canonical default: when
+it is running inside a tmux session tagged by `tiza daemon`, it reads that
+session's `@pizarra_conf` option. This lets a bare `tiza` keep the session's
+identity even if a child process did not inherit `TIZA_CONF`.
 
-pzweb defaults to `conf/pzweb.conf` when no `--config` argument is supplied.
-Use an explicit path in every deployed service.
+An explicit, environment-selected, or tmux-tagged path that is missing fails
+closed: the program never falls back to another identity, the home directory,
+the source tree, or the current directory. The host daemon derives the tag from
+the reviewed `TIZA_CONF=...` assignment in that session's `launch` command; the
+tag does not copy a credential into tmux, only the path to its protected
+identity file.
 
-For Tiza, `[pizarra] self` is the network identity. A normal `--from` argument
-does not override it. Use a separate file for every identity on a multi-team
-host.
+When `pizarra` is started with no explicit path and no `PIZARRA_CONF`, a missing
+canonical hub file is treated as a first installation. With sufficient
+privileges it creates private `/etc/pizarra`, `/var/lib/pizarra`,
+`/var/lib/pizarra/releases`, and `/var/log/pizarra` structure plus matching
+`pizarra.conf` and `tiza.conf` credentials. The generated hub file points
+`[server] releases` at that canonical artifact root. Existing files are never
+overwritten. Explicit and environment paths never trigger this bootstrap.
 
-## Hub configuration: `pizarra.conf`
+Every selected credential-bearing INI is opened once through a descriptor that
+is kept for the complete parse. The final file must be a regular mode-`0600`
+file, no path component may be a symbolic link, and group/other-writable
+ancestors are rejected except for a root-owned sticky directory such as
+`/tmp`. Parsing remains pinned to the opened inode if its pathname is replaced,
+and quoted values have the same stripping semantics in every typed loader.
+
+For `tiza`, `[pizarra] self` is the identity. A normal `--from` argument is
+ignored. Use one configuration per identity, especially on a multi-team host.
+
+## Hub: `pizarra.conf`
 
 ### `[server]`
 
 | Key | Default | Meaning |
 |---|---:|---|
-| `listen` | `127.0.0.1` | Exact hub listener address |
+| `listen` | `127.0.0.1` | Exact address on which the hub accepts connections |
 | `port` | `7010` | Native bus TCP port |
-| `secret` | empty | Required master credential |
-| `master_console_only` | `off` | Restrict the master credential to `console` |
+| `secret` | empty | Master credential; must be set |
+| `master_console_only` | `off` | Restrict the master credential to `from=console` |
 | `header` | `short` | Delivery envelope mode: `short` or `full` |
-| `releases` | empty | Directory of published endpoint-update artifacts |
+| `releases` | empty | Literal directory containing published endpoint update artifacts; empty disables updates |
 | `alarm_max` | `3` | Block alarms per episode, clamped to 1–5 |
 | `alarm_every` | `180` | Seconds between alarms, minimum 15 |
-| `group_idle_dwell` | `120` | Seconds before a group idle action, minimum 15 |
+| `group_idle_dwell` | `120` | Seconds a group must remain idle before its idle action, minimum 15 |
 
-Enable `master_console_only` only after every normal team and daemon uses an
-appropriate bound credential. Enabling it during a migration can reject traffic
-that still relies on the master credential.
+Set `master_console_only = on` only after every team and daemon uses an
+appropriate bound credential. Enabling it earlier can reject legitimate team
+traffic that still uses the master secret.
 
-Minimal loopback foundation:
-
-~~~ini
-[server]
-listen = 127.0.0.1
-port = 7010
-secret = <unique-master-secret>
-master_console_only = on
-header = short
-
-[log]
-path = /var/log/pizarra/pizarra.log
-
-[store]
-dir = /var/lib/pizarra
-~~~
-
-Create those private directories with the ownership and permissions of the
-dedicated hub account before starting the service.
+For an enabled canonical deployment, set `releases` to the exact absolute path
+`/var/lib/pizarra/releases`. Keep that directory real (not a symlink), private
+at mode `0700`, and owned by the hub account. The loader uses the value
+literally: a relative value depends on the process working directory and is
+therefore not a safe production configuration. The hub reads only `VERSION`,
+`src.tar.gz`, and `tiza-<os>-<cpu>` from this root; the published `VERSION` must
+exactly match the running hub version before any artifact is advertised.
 
 ### `[header]`
 
-These keys control the contextual envelope constructed by the hub:
+These keys tune the compact delivery envelope:
 
-| Key | Default | Meaning or values |
+| Key | Default | Values |
 |---|---:|---|
-| `style` | `on` | Include the receiving team's style instruction |
+| `style` | `on` | Include the receiving team's style prompt |
 | `orders` | `on` | Include the wait-for-orders rule where applicable |
-| `tasks` | `on` | Include an actionable-task pointer and count |
+| `tasks` | `on` | Include an actionable-task pointer/count |
 | `teams` | `on` | Include the team-directory command pointer |
 | `group` | `own` | `own` or `off` |
-| `project` | `off` | Include global project prompt and context |
-| `subs` | `off` | Include subordinate and delegation details |
+| `project` | `off` | Include global project prompt/context |
+| `subs` | `off` | Include subordinate/delegation details |
 | `shared` | `on` | Include shared-file paths and instructions |
 | `workflow` | `on` | Include active workflow responsibilities |
 | `manual` | `first` | `first`, `always`, or `off` |
-| `note` | empty | Standing instruction delivered to every team |
+| `note` | empty | Standing instruction shown to every team |
 
 Boolean values accept `on/off`, `1/0`, `true/false`, and `yes/no`.
-Header settings affect presentation and context; they do not alter message
-authorization or durable content.
+
+### `[registry]`
+
+```ini
+[registry]
+authority = sqlite
+```
+
+`sqlite` is the only supported live authority. If SQLite cannot be loaded, its
+schema cannot be upgraded, or `org.sqlite` cannot be projected completely, the
+hub refuses to start. It does not continue from an incomplete INI registry.
+
+On the first cutover of a legacy installation, old `[team:*]`, `[group:*]`,
+`[project:*]`, and `[app:*]` sections are migration input only. The hub:
+
+1. takes a mandatory online SQLite backup when a pre-existing store is present;
+2. reconciles legacy and database rows without deleting database-only data;
+3. imports manuals and the union of application/project relations;
+4. reloads and verifies the complete typed registry;
+5. writes a private `pizarra.conf.pre-registry-sqlite.*.bak` copy;
+6. removes the legacy registry sections from `pizarra.conf`; and
+7. writes the `registry_authority=sqlite-v1` database marker last.
+
+An interrupted import therefore retries without declaring partial state
+authoritative. After that marker exists, the INI is never a second registry.
 
 ### `[log]`, `[store]`, `[shared]`, and `[prompts]`
 
-~~~ini
+```ini
 [log]
 path = /var/log/pizarra/pizarra.log
 
@@ -119,138 +151,131 @@ path = /var/log/pizarra/pizarra.log
 dir = /var/lib/pizarra
 
 [shared]
-dir = /srv/pizarra/shared
+dir = /mnt/pizarra-shared
 
 [prompts]
-global = Verify work before reporting completion.
-# global_file = prompts/project.txt
-~~~
+global = Short project context included in deliveries.
+; global_file = prompts/project.txt
+```
 
-- `store.dir` defaults beside the hub configuration and must be writable.
-- `shared.dir` is optional. The hub creates a flat directory for every team and
-  `console`, plus a startup guide in the exchange root.
-- A relative `global_file` is resolved from the configuration directory.
-- `global_file` takes precedence over inline `global`.
-- Logs, prompts, messages, tasks, workflow evidence, and shared files may all
-  contain sensitive text.
+- `store.dir` defaults to `/var/lib/pizarra`. The directory must be private,
+  writable by the hub account, and backed up as a unit.
+- `shared.dir` is optional and may be a separately mounted NFS tree. A non-empty
+  value must be absolute; the hub refuses a relative path rather than resolving
+  it against its process working directory. It is not part of the hub store and
+  must not be moved below `/var/lib/pizarra`. The hub creates one flat directory
+  per team plus `console`, with a startup guide at the root. Never place secrets,
+  live configuration, or backup bundles there.
+- `global_file` is resolved relative to the configuration directory unless
+  absolute, and takes precedence over `global`.
 
-### `[team:N]`
+## SQLite organization registry
 
-`N` is the stable numeric team ID.
+The following are logical records in `org.sqlite`, exposed through `tiza`, the
+terminal console, the native protocol, and `pzweb`. The legacy INI headings are
+shown nowhere in a current configuration because there is no duplicated live
+INI registry.
+
+### Teams
+
+Each team has a stable numeric ID and an addressable name.
 
 | Key | Meaning |
 |---|---|
 | `name` | Required addressable name |
 | `speciality` | Short routing description |
-| `prompt` / `prompt_file` | Per-team instruction; file form wins |
-| `parent` | Parent in the validated hierarchy |
+| `prompt` | Team-specific delivery instruction |
+| `parent` | Parent team in the hierarchy |
 | `project` | Direct project label |
 | `secret` | Unique credential bound to this team |
 | `delegate` | Comma-separated administrative families |
-| `host` | Remote push address, optionally with a port |
-| `dial` | Enable reverse-dial delivery |
-| `tmux_session` | Local terminal name; `-` means inbox-only |
-| `launch` | Trusted command used to create a missing local session |
+| `host` | Remote push address, optionally with port |
+| `dial` | Use the daemon's reverse connection instead of push |
+| `tmux_session` | Local terminal session; `-` means inbox only |
+| `launch` | Command used to create a missing local session |
 | `workdir` | Session working directory |
-| `user` | Operating-system account for the local session |
-| `slave` | Read-only subordinate restricted to its parent |
-| `hold_when_blocked` | Hold delivery after a reliable blocked report |
+| `user` | Operating-system account used for the local session |
+| `slave` | Mark the team read-only and restricted to its parent |
+| `hold_when_blocked` | Hold deliveries when a reliable blocked state is reported |
 
-Names begin with an alphanumeric character and otherwise use letters, digits,
-dot, underscore, or hyphen. Parent links are checked for missing records and
-cycles.
+Valid object names begin with an alphanumeric character and otherwise use only
+letters, digits, `.`, `_`, or `-`. Parent links are validated for missing teams
+and cycles.
 
-Delivery precedence is exact:
+Delivery selection:
 
-1. `dial = on` selects reverse dial;
-2. otherwise a non-empty `host` selects remote push;
-3. otherwise a configured `tmux_session` selects local delivery;
-4. otherwise delivery is inbox-only.
+- `dial = on`: reverse-dial delivery;
+- otherwise `host` set: remote push delivery;
+- otherwise `tmux_session` set: local terminal delivery;
+- otherwise: inbox-only delivery.
 
-Local and inbox-only examples:
+`launch` is executable code. `user` is validated as an account-like name, but
+that does not make the launch command safe. Run the hub with the least privilege
+that can access the intended terminal sessions.
 
-~~~ini
-[team:1]
-name = builder
-speciality = Builds and verifies assigned changes
-secret = <unique-builder-secret>
-parent = planner
-tmux_session = pizarra-builder
-launch = <trusted-interactive-command>
-workdir = /srv/atlas/gateway
+Administrative families are:
 
-[team:90]
-name = pzweb
-speciality = Private operational web console
-secret = <unique-web-secret>
-tmux_session = -
-delegate = team, group, project, app, task, workflow, watch, backup, update, header
-~~~
-
-The available delegation families are:
-
-~~~text
+```text
 team group project app task workflow watch backup update header
-~~~
+```
 
-`watch`, `backup`, `update`, and `header` have especially broad visibility or
-side effects. Delegate them deliberately. See [[Organization Model]].
+`watch` grants visibility into all bus traffic. `backup` can write copies that
+contain secrets. `update` restarts endpoint daemons. `header` changes context
+shown to the fleet. Delegate each deliberately.
 
-### `[group:NAME]`
+### Groups
 
 | Key | Meaning |
 |---|---|
-| `members` | Comma- or space-separated team names |
+| `members` | Comma/space-separated team names |
 | `excluded` | Members skipped only by `@group` fan-out |
 | `boss` | Group administrator and escalation target |
-| `project` | Project label inherited by members and workflows |
-| `header` | Standing group instruction |
-| `on_idle` | `off`, `boss`, `all`, or explicit recipients |
-| `on_idle_msg` | Message sent after the whole group remains idle |
-| `on_idle_from` | Identity used to send that message |
-| `on_idle_reply` | Reply identity advertised to recipients |
-| `on_block` | `alarm` or `log` handling for detected blocks |
+| `project` | Project label inherited by members/workflows |
+| `header` | Standing instruction for every member delivery |
+| `on_idle` | `off`, `boss`, `all`, or a comma-separated recipient list |
+| `on_idle_msg` | Message sent when the group remains fully idle |
+| `on_idle_from` | Sender identity used for that message |
+| `on_idle_reply` | Reply destination advertised to recipients |
+| `on_block` | `alarm` or `log` behavior for detected permission blocks |
 
-~~~ini
-[group:release]
-members = planner, builder, tester, reviewer
-boss = planner
-project = atlas
-excluded =
-on_idle = boss
-on_idle_msg = Review the release queue and assign the next verified action.
-on_block = alarm
-~~~
+Excluded teams remain group members for organization, authority, project, and
+workflow purposes; they are only muted from group broadcasts.
 
-Excluded teams remain members for organization, authority, project, and
-workflow purposes. Only the group broadcast omits them.
+Use `tiza group onblock <name> alarm|log|default` to change `on_block` through
+the authoritative hub. `default` stores no group override and therefore uses
+the normal alarm behavior. `log` suppresses the loud operator alarm for a
+detected block in that group; it does not disable detection, delivery holds, or
+an explicitly configured `auto_enter` action.
 
-### `[project:NAME]`
+Policy composition is deliberately conservative about noise suppression: a
+team is log-only when it is a non-excluded member of at least one group whose
+policy is `log`. An `alarm` policy in another group does not override that
+match. Excluding the team from the log-only group removes that group's effect.
 
-~~~ini
-[project:atlas]
-boss = planner
-~~~
+### Projects
 
-A project currently records its name and administrator. Teams and groups may
-carry project labels; applications use explicit many-to-many project relations
-with a role per relation.
+A project stores its name and administrator. Teams and groups may carry project
+labels, while registered applications may have explicit many-to-many project
+relations with a role per relation.
 
-### `[app:NAME]`
+### Applications, manuals, and relations
 
 | Key | Meaning |
 |---|---|
-| `team` | One responsible team, or `-` |
+| `team` | One responsible team, or `-` for unassigned |
 | `repo` | Repository URL or path |
-| `path` | Runtime or source location |
+| `path` | Runtime/source location |
 | `purpose` | One-line purpose |
 | `detail` | Longer description |
-| `projects` | Relation list maintained by runtime operations |
+| project relations | Zero or more project assignments, each with a pair-specific role |
 
-Application manuals, relation roles, and history live in hub state rather than
-inline in the INI.
+Application rows, manual bodies, project assignments, pair-specific roles, and
+their audit history all live in `org.sqlite`. `apps.sqlite` is retained as a
+legacy compatibility/migration database; it is not the current application
+authority. Foreign-key cascades in `org.sqlite` remove relation rows when an app
+or project is deleted without deleting the surviving object.
 
-## Endpoint configuration: `tiza.conf`
+## Endpoint: `tiza.conf`
 
 ### `[pizarra]`
 
@@ -259,179 +284,96 @@ inline in the INI.
 | `host` | `127.0.0.1` | Hub address |
 | `port` | `7010` | Hub port |
 | `secret` | empty | Credential presented to the hub |
-| `self` | empty | Required network identity |
-
-~~~ini
-[pizarra]
-host = 127.0.0.1
-port = 7010
-secret = <unique-builder-secret>
-self = builder
-~~~
-
-Use the bound team's credential, not the master credential, for a normal
-endpoint.
+| `self` | empty | Required identity for network operations |
 
 ### `[daemon]`
 
 | Key | Default | Meaning |
 |---|---:|---|
-| `listen` | `0.0.0.0` | Push listener; override with an explicit private address |
-| `port` | `7011` | Push-delivery port |
-| `secret` | `[pizarra] secret` | Credential accepted from the hub in push mode |
-| `dial` | `off` | Maintain an outbound reverse channel |
-| `keepalive` | `60` | Reverse-channel keepalive seconds; minimum 5 |
-| `state` | `<config>.state` | Durable per-team delivery receipt path |
-| `autoupdate` | `off` | Install a newer published endpoint automatically |
+| `listen` | `127.0.0.1` | Push listener; override with an explicit private address |
+| `port` | `7011` | Push delivery port |
+| `secret` | `[pizarra] secret` | Credential expected from the hub; push mode currently receives the hub master secret |
+| `dial` | `off` | Open a reverse channel to the hub |
+| `keepalive` | `60` | Reverse-channel keepalive seconds, minimum 5 |
+| `state` | `/var/lib/pizarra/tiza.state` | Writable deduplication receipt path |
+| `autoupdate` | `off` | Automatically install a newer published endpoint |
 | `update_path` | `/usr/local/bin/tiza` | Installed endpoint binary |
 | `update_sudo` | `off` | Use privilege elevation for installation |
-| `update_fpc` | `fpc` | Compiler for source-fallback updates |
+| `update_fpc` | `fpc` | Compiler used by source-fallback updates |
 
-The receipt-state directory must be writable and durable. Without that state, a
-daemon restart can cause a previously injected delivery to be injected again.
+The directory containing `state` must be writable by the daemon. Without a
+durable receipt, a daemon restart can cause an already injected delivery to be
+injected again.
 
-Direct push currently requires the daemon's secret to match the hub master
-credential. Reverse dial uses the bound team credential and is the preferred
-remote mode when the master must remain on the control host.
-
-~~~ini
-[pizarra]
-host = 10.20.0.10
-port = 7010
-secret = <unique-reviewer-secret>
-self = reviewer
-
-[daemon]
-dial = on
-keepalive = 60
-state = /var/lib/tiza/reviewer-receipts.state
-autoupdate = off
-~~~
-
-The address above is synthetic. Protect any cross-host path with an independent
-encrypted network boundary.
+In push mode, the hub currently signs `deliver` with its master secret, so the
+remote `[daemon] secret` must match it. Reverse dial authenticates the daemon to
+the hub with its bound team credential and is preferable when the master secret
+must remain only on the control host.
 
 ### `[session:TEAM]`
 
 | Key | Meaning |
 |---|---|
-| `tmux_session` | Delivery target; defaults to `team-TEAM` |
-| `launch` | Trusted command used to create a missing session |
+| `tmux_session` | Required delivery target; defaults to `team-TEAM` |
+| `launch` | Command used to start a missing session |
 | `workdir` | Session working directory |
-| `user` | Operating-system account for the session |
-| `activity` | Enable terminal-pane activity sampling |
-| `idle_match` | Additional `|`-separated idle markers |
-| `block_match` | Additional `|`-separated blocked markers |
-| `hint` | Optional explicit activity-state file |
-| `auto_enter` | Accept a detected prompt's highlighted default; off by default |
+| `user` | Operating-system account used for the session |
+| `activity` | Enable pane activity sampling |
+| `idle_match` | Extra `|`-separated idle markers |
+| `block_match` | Extra `|`-separated blocked markers |
+| `hint` | Optional file whose content overrides heuristic activity state |
+| `auto_enter` | Automatically press Enter on a detected block; off by default |
 
-~~~ini
-[session:reviewer]
-tmux_session = pizarra-reviewer
-launch = <trusted-interactive-command>
-workdir = /srv/atlas/review
-activity = off
-auto_enter = off
-~~~
+`auto_enter` accepts the terminal's highlighted default. Enable it only for a
+trusted session where that behavior is explicitly intended.
 
-Activity classification is observational and may be heuristic. `auto_enter`
-changes the terminal by pressing Enter; enable it only for a fully understood,
-isolated session.
+## Web: `pzweb.conf`
 
-## Web configuration: `pzweb.conf`
-
-pzweb refuses to bind its HTTP socket until its complete startup contract has
-passed. The configuration must be a regular file, have no symlink in its path,
-and have permissions exactly `0600`.
+The file must be a regular file with no symlink in its path and permissions
+exactly `0600`.
 
 ### `[pizarra]`
 
-The keys `host`, `port`, `secret`, and `self` select a team-bound hub identity.
-Startup proves that the credential:
-
-- is bound to the configured `self`;
-- cannot impersonate `console`; and
-- has all ten administrative families required by the web console.
+`host`, `port`, `secret`, and `self` select the bound team credential used by
+the web server. Startup proves the credential cannot speak as `console` and
+requires all ten delegated command families.
 
 ### `[web]`
 
 | Key | Default | Meaning |
 |---|---:|---|
-| `listen` | `127.0.0.1` | Exact, non-wildcard IPv4 listener |
+| `listen` | `127.0.0.1` | Exact non-wildcard IPv4 listener |
 | `port` | `7080` | HTTP port |
 | `allow_from` | none | Required IPv4/CIDR admission list |
 | `host` | none | Required exact HTTP `Host` authority |
-| `origin` | none | Required mutation origin: `http://` plus `host` |
-| `static` | `web/apps` | Bundled frontend directory |
-| `shared` | empty | Optional shared-file root |
-| `user` | none | Required Basic-authentication username; no colon |
-| `password_sha256` | none | Required lowercase 64-hex SHA-256 digest |
+| `origin` | none | Required exact mutation origin, `http://` plus `host` |
+| `static` | `/usr/local/share/pizarra/web/apps` | Installed frontend directory |
+| `shared` | empty | Optional absolute shared-file root used by browser file views |
+| `user` | none | Required HTTP Basic username; no colon |
+| `password_sha256` | none | Required lowercase 64-hex SHA-256 password digest |
 
-~~~ini
-[pizarra]
-host = 127.0.0.1
-port = 7010
-secret = <unique-web-secret>
-self = pzweb
+The static and optional shared paths must exist at startup and contain no
+symlink in any path component. A configured shared path must be absolute;
+`pzweb` rejects a relative value instead of making it depend on its working
+directory. `origin` must exactly describe the cleartext HTTP authority in
+`host`; the current server does not implement proxy-aware origin rewriting.
 
-[web]
-listen = 127.0.0.1
-port = 7080
-allow_from = 127.0.0.1
-host = 127.0.0.1:7080
-origin = http://127.0.0.1:7080
-static = /usr/local/share/pizarra/web/apps
-user = operator
-password_sha256 = <64-lowercase-hex-digest>
-~~~
+When the exchange is enabled, hub `[shared] dir` and pzweb `[web] shared` must
+name the same reviewed absolute mount, for example `/mnt/pizarra-shared`.
+Clients using `tiza share` also need that mount visible at the same path; clients
+without it use `tiza put` and `tiza get` through the bus. Migration preserves
+both configuration values literally and does not copy the external tree. The
+built-in backup includes the hub configuration reference but no shared-file
+content; restore may restore that reference and never restores the NFS data.
 
-Generate the digest without echoing the password or placing it in shell
-history:
+## Runtime edits
 
-~~~bash
-read -r -s -p 'Password: ' PZWEB_PASSWORD
-printf '\n'
-printf '%s' "$PZWEB_PASSWORD" | sha256sum | cut -d' ' -f1
-unset PZWEB_PASSWORD
-~~~
+Team, group, project, application, manual, and relation mutations commit to
+SQLite before the new in-memory projection is published. A failed database
+write is reported and does not become transient configuration that disappears
+on restart. Header settings remain bootstrap INI values; tasks and workflows
+retain their documented stores and SQLite projections.
 
-`origin` must exactly describe the cleartext authority in `host`. The listener
-and admission model are IPv4-only, and the server is not proxy-aware. Static
-and optional shared paths must already exist and have no symlink component.
-Read [[Web Console]] and [[Web API]] before changing this perimeter.
-
-## Runtime edits and persistence
-
-Authorized commands can modify teams, groups, projects, applications, header
-settings, tasks, and workflows. Organization changes persist back to the hub
-INI and are mirrored into SQLite history. The first runtime organization write
-saves the original file because a machine-written replacement does not preserve
-comments.
-
-Do not edit live JSON or SQLite store files. Keep the declarative INI and whole
-store under the same backup policy. The built-in backup contains credentials;
-see [[Backup Restore and Updates]] for its exact coverage and exclusions.
-
-## Validation checklist
-
-- [ ] Every placeholder was replaced with a unique, high-entropy value.
-- [ ] The master and every team credential are different.
-- [ ] Each Tiza file has the intended `self` identity.
-- [ ] Each team resolves to exactly one delivery mode.
-- [ ] Parent links and group members name existing teams.
-- [ ] Every `launch`, `workdir`, and operating-system account was reviewed.
-- [ ] Daemon receipt state is private, writable, and durable.
-- [ ] Non-loopback listeners are explicit and firewalled.
-- [ ] pzweb has mode `0600`, exact `allow_from`, `host`, and `origin`, and a
-  dedicated fully delegated team credential.
-- [ ] The hub configuration and complete store are backed up together.
-
-## Canonical references
-
-- [Configuration](https://github.com/garacil/pizarra/blob/main/docs/configuration.md)
-- [Quick start](https://github.com/garacil/pizarra/blob/main/docs/quickstart.md)
-- [Security model](https://github.com/garacil/pizarra/blob/main/docs/security.md)
-- [Public examples](https://github.com/garacil/pizarra/tree/main/conf)
-- [[Organization Model]]
-- [[Deployment Topologies]]
-- [[Security Model]]
+Use `tiza team`, `tiza group`, `tiza project`, and `tiza app` (or the equivalent
+console/web operations) for registry changes. Do not add live registry sections
+to `pizarra.conf` and do not edit `org.sqlite` behind a running hub.
