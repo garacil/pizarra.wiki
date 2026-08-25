@@ -1,0 +1,1 @@
+Pizarra 1.2.0 · [Source](https://github.com/garacil/pizarra) · [Documentation](https://github.com/garacil/pizarra/tree/main/docs) · [Issues](https://github.com/garacil/pizarra/issues) · GPL-3.0-only · Sole author: Germán Luis Aracil Boned
