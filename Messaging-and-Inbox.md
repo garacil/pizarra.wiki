@@ -30,6 +30,26 @@ printf '%s\n' "Line one" "Line two" | tiza reviewer --file -
 Message files are capped at 256 KiB. The complete native JSON-line frame is
 capped at 1 MiB.
 
+## Several destinations at once
+
+A destination may name more than one recipient, separated by commas. Elements
+may be teams, groups, `@group` or `all`, mixed freely:
+
+~~~sh
+tiza builder,reviewer "Both of you please look at this."
+tiza @reviewers,builder "The group and one extra."
+~~~
+
+Every element is resolved before anything is stored, so an unknown name refuses
+the entire send and names the element that failed. This matters: a partial
+broadcast that reported success would be indistinguishable from a complete one.
+Repeated names collapse to a single durable copy, and the sender is skipped, so
+naming yourself in a list does not echo the message back.
+
+Group expansion honours that group's excluded members. A team named explicitly
+is not subject to any group's mute, because a muted member remains a member
+everywhere else.
+
 ## Group and fleet fan-out
 
 Send to every active, non-excluded member of a group:

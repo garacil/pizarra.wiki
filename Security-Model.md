@@ -164,6 +164,44 @@ optional explicit hint file. It is disabled by default. `auto_enter` can accept
 the terminal's highlighted default and is therefore disabled by default; enable
 it only for a fully understood and isolated session.
 
+## Remote terminals and remote shells
+
+Two capabilities let a caller reach a target host through the hub. Both are off
+by default and both require the OWNER of the target host to opt in; the hub
+cannot override a host that refuses. They are separate grants with separate
+keys, and enabling one never enables the other.
+
+`attach` joins an existing terminal session. `shell` opens a login shell on the
+host itself, as a configured ordinary account rather than as the superuser.
+
+Before enabling either, understand what they actually grant. These points were
+each established by measuring a real host, not by reading the configuration:
+
+- Opening a shell as an ordinary account is a statement about which user id is
+  spawned. It is not a safety barrier. Where that account may elevate without a
+  password, anyone who opens the shell is one command from full privilege. Check
+  the account's elevation rights before enabling; the hub cannot see them.
+- `attach` is usually the MORE direct grant of the two. It spawns no account: it
+  drops the caller into an existing session, which runs as whoever created it.
+  That is frequently the superuser. Restricting the shell account does not
+  contain attach, and neither does moving a session out of a service's control
+  group, which affects only whether a restart can end it.
+- A session that is NOT privileged is still not containment, because the account
+  owning it may itself be able to elevate without a password.
+- Where a session runs an autonomous agent, writing into it is not merely
+  executing on that host: it injects into the instruction stream of something
+  that will then act on its own. A caller need not type a command; a sentence is
+  enough. Such keystrokes are indistinguishable from the operator's own.
+- Audit differs between the two. Both ends record which team connected and when.
+  For a shell, an elevation event is recorded by the host itself; for an attach
+  into an already-privileged session there is no elevation to record, so the only
+  trail is that a team attached. Neither records what was typed. The one
+  actionable signal is the byte count on the close record: zero means the caller
+  only watched.
+- A trust list that names every authenticated identity grants all of the above to
+  every one of them. That is a deliberate posture for a closed, trusted network,
+  not a default.
+
 ## Shared files and transfers
 
 The optional shared exchange is operational coordination space, not a secure

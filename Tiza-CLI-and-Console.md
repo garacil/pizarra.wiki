@@ -56,10 +56,17 @@ tiza --config PATH --health [--wait SECONDS]
 | `tiza all <message...>` | Send one durable copy to every other team |
 | `tiza @<group> <message...>` | Send to all non-excluded group members |
 | `tiza <group> <message...>` | Bare group name; a team wins a name collision |
+| `tiza <a>,<b> <message...>` | Several destinations at once: teams, groups, `@group` or `all`, mixed |
 | `tiza <dest> --file PATH` | Use a file as a multiline body; `-` reads stdin |
 | `tiza inbox` | Show unread messages and advance through returned entries |
 | `tiza inbox --keep` | Peek without advancing the cursor |
 | `tiza inbox --all` | Show history rather than only unread entries |
+
+A comma-separated destination is resolved completely before anything is sent,
+so one unresolvable name refuses the whole send and says which name it was. A
+partial broadcast can never be reported as a complete one. Repeated names
+collapse to a single copy, and naming yourself does not send the message back to
+you.
 
 Message files are capped at 256 KiB. The native line frame is capped at 1 MiB.
 When a destination is temporarily unavailable, a successful send reports
@@ -114,6 +121,28 @@ Principal console commands:
 
 The watch stream reconnects from its last processed sequence. The console sends
 batched acknowledgements only after events have been rendered.
+
+## Terminal into a team, and a shell on its host
+
+| Command | Meaning |
+|---|---|
+| `tiza attach <team>` | Watch that team's terminal session, read-only |
+| `tiza attach <team> --write` | Drive it as well, when the caller is allowed to |
+| `tiza shell <team>` | A login shell on the HOST where that team runs |
+
+Both are relayed by the hub over whichever route reaches the target, including a
+host with no inbound route at all, which is reached over the connection it
+already holds open outward. Both are off by default, and both need the owner of
+the target host to opt in; the hub cannot override a host that refuses.
+
+`attach` joins an existing session. `shell` opens a login shell on the machine
+underneath it, as an ordinary configured account, so it reaches a host that
+declares no session at all. Leave a shell with `exit` or `Ctrl-D`; leave an
+attach with `Ctrl-b d` or `Ctrl-]` then `q`.
+
+Read [Security model](Security-Model) before enabling either. In particular,
+attach is usually the more direct grant of the two, and hardening the shell
+account does not contain it.
 
 ## Tasks
 
