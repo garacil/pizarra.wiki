@@ -28,7 +28,7 @@ backup.
 
 ## Is it safe to expose directly to the Internet?
 
-No. Pizarra 1.1.35 is designed for a trusted private network. Native TCP and
+No. Pizarra 1.1.36 is designed for a trusted private network. Native TCP and
 pzweb HTTP authenticate but do not encrypt. Use loopback or an independent
 private encrypted network boundary and exact firewalls.
 
@@ -67,7 +67,7 @@ queue explicitly.
 
 Pizarra addresses named terminal sessions, recreates declared missing sessions,
 and injects multiline work using bracketed paste. Other multiplexers and native
-process runners are not implemented in 1.1.35.
+process runners are not implemented in 1.1.36.
 
 ## How is identity enforced?
 

@@ -311,6 +311,16 @@ The directory containing `state` must be writable by the daemon. Without a
 durable receipt, a daemon restart can cause an already injected delivery to be
 injected again.
 
+Since 1.1.36 the daemon creates that directory itself at startup, mode 0700,
+and reports a failure to create it once at startup - naming that consequence -
+rather than repeating the symptom on every save. Before that it relied entirely
+on the shipped service unit's `StateDirectory`, so a stock install was fine
+while a hand-written unit, a launch agent, or a `state` path pointed elsewhere
+left nobody responsible for the directory: the daemon then logged that it could
+not save the receipt every few seconds and ran with no persisted position at
+all. If you point `state` somewhere unusual, you no longer have to create the
+parent yourself.
+
 In push mode, the hub currently signs `deliver` with its master secret, so the
 remote `[daemon] secret` must match it. Reverse dial authenticates the daemon to
 the hub with its bound team credential and is preferable when the master secret
