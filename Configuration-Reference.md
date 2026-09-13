@@ -311,9 +311,13 @@ The directory containing `state` must be writable by the daemon. Without a
 durable receipt, a daemon restart can cause an already injected delivery to be
 injected again.
 
-Since 1.1.36 the daemon creates that directory itself at startup, mode 0700,
+Since 1.1.37 the daemon creates that directory itself at startup, mode 0700,
 and reports a failure to create it once at startup - naming that consequence -
-rather than repeating the symptom on every save. Before that it relied entirely
+rather than repeating the symptom on every save. In 1.1.37 that creation was
+moved ahead of the startup writability check: until then the check ran first and
+a first start printed a warning that a completed delivery might be repeated,
+which was already untrue by the time it could be read, because the directory was
+created moments later and the receipt saved normally. Before that it relied entirely
 on the shipped service unit's `StateDirectory`, so a stock install was fine
 while a hand-written unit, a launch agent, or a `state` path pointed elsewhere
 left nobody responsible for the directory: the daemon then logged that it could
