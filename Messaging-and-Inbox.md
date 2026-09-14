@@ -37,8 +37,16 @@ may be teams, groups, `@group` or `all`, mixed freely:
 
 ~~~sh
 tiza builder,reviewer "Both of you please look at this."
+tiza builder, reviewer "Spaces around the commas are fine."
 tiza @reviewers,builder "The group and one extra."
 ~~~
+
+Spaces around the commas are absorbed, so the list survives being split by the
+shell. Until 1.1.38 it did not: `tiza a, b msg` arrived as the destination `a,`
+with the rest of the list swallowed into the message text, and the interactive
+console refused a list outright because it validated only one name before the
+hub ever saw the line. The feature worked over the wire and was unusable from
+both places a person actually types one.
 
 Every element is resolved before anything is stored, so an unknown name refuses
 the entire send and names the element that failed. This matters: a partial

@@ -1,12 +1,12 @@
 # Organization Model
 
-Pizarra 1.1.37 gives cooperation a durable, addressable structure. Teams are
+Pizarra 1.1.38 gives cooperation a durable, addressable structure. Teams are
 identities, groups define working units, projects provide administrative
 context, and applications record responsibility for concrete systems. These
 records feed authorization, message routing, delivery envelopes, task views,
 workflow membership, and audit history.
 
-> This page applies to Pizarra 1.1.37. The
+> This page applies to Pizarra 1.1.38. The
 > [versioned configuration reference](https://github.com/garacil/pizarra/blob/main/docs/configuration.md)
 > and [CLI reference](https://github.com/garacil/pizarra/blob/main/docs/cli.md)
 > remain authoritative for exact fields and command syntax.

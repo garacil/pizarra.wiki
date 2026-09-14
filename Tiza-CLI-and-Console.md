@@ -57,6 +57,7 @@ tiza --config PATH --health [--wait SECONDS]
 | `tiza @<group> <message...>` | Send to all non-excluded group members |
 | `tiza <group> <message...>` | Bare group name; a team wins a name collision |
 | `tiza <a>,<b> <message...>` | Several destinations at once: teams, groups, `@group` or `all`, mixed |
+| `tiza <a>, <b> <message...>` | The same; spaces around the commas are absorbed |
 | `tiza <dest> --file PATH` | Use a file as a multiline body; `-` reads stdin |
 | `tiza inbox` | Show unread messages and advance through returned entries |
 | `tiza inbox --keep` | Peek without advancing the cursor |
