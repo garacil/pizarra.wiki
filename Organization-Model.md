@@ -1,12 +1,12 @@
 # Organization Model
 
-Pizarra 1.1.38 gives cooperation a durable, addressable structure. Teams are
+Pizarra 1.1.40 gives cooperation a durable, addressable structure. Teams are
 identities, groups define working units, projects provide administrative
 context, and applications record responsibility for concrete systems. These
 records feed authorization, message routing, delivery envelopes, task views,
 workflow membership, and audit history.
 
-> This page applies to Pizarra 1.1.38. The
+> This page applies to Pizarra 1.1.40. The
 > [versioned configuration reference](https://github.com/garacil/pizarra/blob/main/docs/configuration.md)
 > and [CLI reference](https://github.com/garacil/pizarra/blob/main/docs/cli.md)
 > remain authoritative for exact fields and command syntax.
@@ -214,6 +214,11 @@ tiza app history gateway
 
 The repository and path fields are registry data. Recording them does not clone
 a repository, validate its contents, or make the path safe to execute.
+
+A project link is a record of its own, not a field of the application, so
+`app history` and `app undo` do not cover it: undo rolls back fields and leaves
+the links alone. Re-attach with `tiza app project`, and detach with
+`tiza app unproject`.
 
 ## A practical synthetic organization
 

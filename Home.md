@@ -4,7 +4,7 @@
 
 [![CI](https://github.com/garacil/pizarra/actions/workflows/ci.yml/badge.svg)](https://github.com/garacil/pizarra/actions/workflows/ci.yml)
 [![License: GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](https://github.com/garacil/pizarra/blob/main/LICENSE)
-[![Release: 1.1.38](https://img.shields.io/badge/release-1.1.38-2f81f7.svg)](https://github.com/garacil/pizarra/releases/tag/v1.1.38)
+[![Release: 1.1.40](https://img.shields.io/badge/release-1.1.40-2f81f7.svg)](https://github.com/garacil/pizarra/releases/tag/v1.1.40)
 
 ![The pzweb Activity view](https://raw.githubusercontent.com/garacil/pizarra/main/screenshots/web-activity.png)
 
@@ -100,7 +100,7 @@ is on the [[Gallery]] page.
 
 ## Deployment boundary
 
-Pizarra 1.1.38 is designed for a trusted private network. Its native TCP
+Pizarra 1.1.40 is designed for a trusted private network. Its native TCP
 protocol and the pzweb HTTP server authenticate but do not encrypt traffic.
 Start on loopback, use distinct credentials and operating-system accounts, and
 add an independent encrypted network boundary before traffic crosses machines.
@@ -113,7 +113,7 @@ before selecting an architecture.
 ## Project
 
 - **Source:** [github.com/garacil/pizarra](https://github.com/garacil/pizarra)
-- **Current release:** 1.1.38 (`v1.1.38`; GitHub Release **Pizarra 1.1.38**)
+- **Current release:** 1.1.40 (`v1.1.40`; GitHub Release **Pizarra 1.1.40**)
 - **License:** GNU GPL v3, GPL-3.0-only
 - **Sole author:** Germán Luis Aracil Boned &lt;garacilb@gmail.com&gt;
 - **Detailed versioned documentation:** [docs/](https://github.com/garacil/pizarra/tree/main/docs)

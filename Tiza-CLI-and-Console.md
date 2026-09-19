@@ -290,6 +290,12 @@ tiza app unproject <name> <project>
 Each application has one responsible team but may participate in several
 projects, with a different role in each. Manuals and changes are historized.
 
+`app undo` restores application FIELDS. A project link is a separate record, so
+undo does not bring one back: re-attach it with
+`tiza app project <name> <project> --role "..."`. That distinction matters most
+right after an assignment goes wrong, which is exactly when undo looks like the
+repair.
+
 ## Delivery-header configuration
 
 ```text
