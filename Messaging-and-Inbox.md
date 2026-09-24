@@ -1,8 +1,18 @@
 # Messaging and Inbox
 
 Messaging is the durable foundation of Pizarra. A successful send receives a
-monotonic sequence and is written before delivery begins. A temporarily
-unavailable destination reports <code>queued</code>; the watchdog retries it.
+monotonic sequence and is written before delivery begins. A send that has not
+yet been confirmed delivered reports <code>queued</code>; the watchdog retries
+it.
+
+Do NOT read <code>queued</code> as "the destination is unreachable". It covers
+four situations: an older message still pending for that team, the team being
+held, a real delivery failure, and - for every dial-in team - the ordinary path,
+because the acknowledgement that marks such a delivery arrives later on the
+reverse channel the host holds open. A dial-in destination is therefore reported
+queued on every message, including the ones that arrive instantly. The hub says
+which case it is in the reply's note, and clients should show that rather than
+infer a reason from the flag.
 
 ## Direct messages
 
@@ -42,7 +52,7 @@ tiza @reviewers,builder "The group and one extra."
 ~~~
 
 Spaces around the commas are absorbed, so the list survives being split by the
-shell. Until 1.1.40 it did not: `tiza a, b msg` arrived as the destination `a,`
+shell. Until 1.1.41 it did not: `tiza a, b msg` arrived as the destination `a,`
 with the rest of the list swallowed into the message text, and the interactive
 console refused a list outright because it validated only one name before the
 hub ever saw the line. The feature worked over the wire and was unusable from

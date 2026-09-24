@@ -2,7 +2,7 @@
 
 Use this page to move from an operational question to the right Wiki guide,
 versioned repository document, executable interface, or source module. It maps
-Pizarra 1.1.40 as published; the versioned repository remains authoritative when
+Pizarra 1.1.41 as published; the versioned repository remains authoritative when
 Wiki prose and deployed code differ.
 
 ## Find an answer by goal
@@ -40,7 +40,7 @@ Wiki prose and deployed code differ.
 | `tiza daemon` | Push listener or reverse-dial endpoint | Session watchdog, deduplicated injection, activity, endpoint update | Per-team receipt state |
 | `pzweb` | Browser and `/api/` | Authenticated HTTP adapter, eight browser views, SSE bridge | No copy of hub state; assets load at startup |
 
-All three binaries report release `1.1.40`. Use `tiza ver` to compare the local
+All three binaries report release `1.1.41`. Use `tiza ver` to compare the local
 suite with the hub and `tiza fleet` to inspect endpoint versions.
 
 ## Tiza command map
@@ -180,7 +180,7 @@ integration matrix described in [[Testing and Release Validation]].
 
 ## Limits at a glance
 
-| Boundary | Pizarra 1.1.40 value |
+| Boundary | Pizarra 1.1.41 value |
 |---|---:|
 | Native JSON line | 1 MiB |
 | Message file body | 256 KiB |
@@ -199,14 +199,14 @@ integration matrix described in [[Testing and Release Validation]].
 | Endpoint update artifact | 128 MiB |
 
 These are safety boundaries, not benchmark-backed capacity targets. Pizarra
-1.1.40 publishes no fleet, workflow, task, or throughput scale target.
+1.1.41 publishes no fleet, workflow, task, or throughput scale target.
 
 ## Outcome and continuity map
 
 | Signal | Interpretation |
 |---|---|
 | `ok:false` | Definite validation, authority, or state rejection |
-| `queued:true` | Message is durable and awaits endpoint delivery |
+| `queued:true` | Message is durable and awaits endpoint delivery. NOT a statement that the endpoint is unreachable: a dial-in team reports this on every message, because its acknowledgement arrives later on the reverse channel. The reply's note says which case it is |
 | `not_sent` | Adapter did not write the request; retry is safe |
 | `unknown` | Request was written but result is not known; inspect state |
 | `applied_stale` | Mutation applied, refreshed projection unavailable; reload |
@@ -216,7 +216,7 @@ These are safety boundaries, not benchmark-backed capacity targets. Pizarra
 
 ## Version and documentation rule
 
-Reference pages in this Wiki describe Pizarra 1.1.40. When changing or upgrading
+Reference pages in this Wiki describe Pizarra 1.1.41. When changing or upgrading
 a deployment:
 
 1. compare local, hub, and endpoint versions;

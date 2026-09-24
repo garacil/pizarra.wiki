@@ -1,6 +1,6 @@
 # Deployment Topologies
 
-Pizarra 1.1.40 uses one authoritative hub. Start with a loopback installation,
+Pizarra 1.1.41 uses one authoritative hub. Start with a loopback installation,
 then add remote hosts only after the identity, account, and network boundaries
 are understood.
 
